@@ -62,7 +62,7 @@ export default function LeadsScreen() {
             ? "No leads match these filters."
             : "No leads yet. A lead sent from the form will show here."
         }
-        tableClassName="min-w-[960px]"
+        tableClassName="min-w-[1040px]"
       />
 
       {leads.data && (

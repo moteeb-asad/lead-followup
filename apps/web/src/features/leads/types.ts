@@ -6,6 +6,11 @@ export type LeadStatus = (typeof leadStatuses)[number];
 export type LeadSource = (typeof leadSources)[number];
 export type ReplyState = "queued" | "sent" | "failed";
 
+// How urgent a lead looks. A suggestion from the planned triage job (decision
+// 0007), never a fact. Placeholder levels until that decision settles them.
+export const leadUrgencies = ["urgent", "soon", "routine"] as const;
+export type LeadUrgency = (typeof leadUrgencies)[number];
+
 // One row of GET /api/leads. The id is a string, and the dates are ISO text.
 export type Lead = {
   id: string;
@@ -16,6 +21,8 @@ export type Lead = {
   source: LeadSource;
   status: LeadStatus;
   createdAt: string;
+  // Not sent by the API yet. A lead without one shows as "Not rated".
+  urgency?: LeadUrgency | null;
 };
 
 // The answer of GET /api/leads. `total` counts every lead that matches the

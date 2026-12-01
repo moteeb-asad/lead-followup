@@ -4,9 +4,12 @@ import { formatReceived } from "../../formatReceived";
 import type { Lead } from "../../types";
 import LeadStatusBadge from "../LeadStatusBadge";
 import SourceBadge from "../SourceBadge";
+import UrgencyBadge from "../UrgencyBadge";
 
 // The columns of the leads table. The auto-reply column shows a dash until the
-// outbox exists, and then it shows the real state of each lead's reply.
+// outbox exists, and then it shows the real state of each lead's reply. The
+// urgency column shows "Not rated" until the API sends an urgency (decision
+// 0007).
 export const leadColumns: Column<Lead>[] = [
   {
     id: "id",
@@ -33,6 +36,11 @@ export const leadColumns: Column<Lead>[] = [
     id: "service",
     header: "Service",
     cell: (lead) => lead.service ?? "—",
+  },
+  {
+    id: "urgency",
+    header: "Urgency",
+    cell: (lead) => <UrgencyBadge urgency={lead.urgency} />,
   },
   {
     id: "source",
