@@ -99,9 +99,14 @@ apps/api/
 │  └─ lib/
 │     └─ session-cookie.ts  session token, its SHA-256 hash, and the cookie options
 ├─ migrations/          numbered SQL files, applied in order (never edited after they run)
-└─ scripts/
-   ├─ migrate.ts        npm run db:migrate (calls runMigrations, then closes the pool)
-   └─ create-user.ts    npm run user:create
+├─ scripts/
+│  ├─ migrate.ts        npm run db:migrate (calls runMigrations, then closes the pool)
+│  └─ create-user.ts    npm run user:create
+├─ test/
+│  ├─ global-setup.ts   once before all tests: checks the database name, runs the migrations
+│  ├─ setup-env.ts      before each test file: points DATABASE_URL at TEST_DATABASE_URL
+│  └─ reset-db.ts       resetDb(): empties the app tables
+└─ vitest.config.ts     Vitest config: test files run one after another
 ```
 
 Each feature folder follows one pattern: `*.routes.ts` handles the request, `*.queries.ts` holds the SQL, `*.schemas.ts` holds the zod schemas. Routes never build SQL, and queries never touch `req` or `res`.
@@ -128,6 +133,7 @@ Run from the repo root.
 | `npm run dev:api`                 | Starts the API on http://localhost:4000, with `--watch`        |
 | `npm run db:migrate -w apps/api`  | Applies new migrations                                         |
 | `npm run user:create -w apps/api` | Creates the admin user from `ADMIN_EMAIL` and `ADMIN_PASSWORD` |
+| `npm test -w apps/api`            | Runs the tests against `TEST_DATABASE_URL` (see Testing)       |
 | `npm run typecheck -w apps/api`   | Type check                                                     |
 | `npm run lint -w apps/api`        | Lint with oxlint                                               |
 
@@ -137,13 +143,24 @@ There is no build step: Node 24 runs the TypeScript files directly.
 
 Set these in `apps/api/.env`, which is never committed. `.env.example` lists the names.
 
-| Variable         | Needed by           | Notes                                                                |
-| ---------------- | ------------------- | -------------------------------------------------------------------- |
-| `DATABASE_URL`   | The API and scripts | Required. The API throws on start without it.                        |
-| `ADMIN_EMAIL`    | `user:create` only  | The dashboard login                                                  |
-| `ADMIN_PASSWORD` | `user:create` only  | At least 12 characters. Remove it from `.env` after the user exists. |
-| `PORT`           | The API             | Optional. Defaults to 4000.                                          |
-| `NODE_ENV`       | The API             | `production` makes the session cookie `Secure`.                      |
+| Variable            | Needed by           | Notes                                                                      |
+| ------------------- | ------------------- | -------------------------------------------------------------------------- |
+| `DATABASE_URL`      | The API and scripts | Required. The API throws on start without it.                              |
+| `ADMIN_EMAIL`       | `user:create` only  | The dashboard login                                                        |
+| `ADMIN_PASSWORD`    | `user:create` only  | At least 12 characters. Remove it from `.env` after the user exists.       |
+| `TEST_DATABASE_URL` | `npm test` only     | A separate database named `lead_followup_test`. Required to run the tests. |
+| `PORT`              | The API             | Optional. Defaults to 4000.                                                |
+| `NODE_ENV`          | The API             | `production` makes the session cookie `Secure`.                            |
+
+## Testing
+
+Tests use [Vitest](https://vitest.dev/) and [supertest](https://github.com/forwardemail/supertest) against a real PostgreSQL database, never the development one.
+
+1. Create an empty database named `lead_followup_test`, and give the `lead_followup` role the same privileges on it as on the development database.
+2. Set `TEST_DATABASE_URL` in `apps/api/.env` to that database.
+3. Run `npm test -w apps/api`.
+
+Before the first test, `test/global-setup.ts` checks that `current_database()` is `lead_followup_test` and stops if it isn't, then applies any new migrations with `runMigrations`. In the tests, `DATABASE_URL` is replaced by `TEST_DATABASE_URL`, so the API code under test can't reach the development database. Call `resetDb()` from `test/reset-db.ts` in `beforeEach` to empty the app tables. When a migration adds a table, add it to the list in that file. Test files go in `test/` and end in `.test.ts`. They run one after another, because they share one database.
 
 ## Rules for this folder
 

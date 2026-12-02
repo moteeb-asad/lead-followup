@@ -7,6 +7,7 @@
     "dev": "node --watch --env-file=.env src/index.ts",
     "db:migrate": "node --env-file=.env scripts/migrate.ts",
     "user:create": "node --env-file=.env scripts/create-user.ts",
+    "test": "vitest run",
     "typecheck": "tsc",
     "lint": "oxlint"
   },
@@ -23,7 +24,10 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.10",
     "@types/pg": "^8.23.1",
+    "@types/supertest": "^7.2.1",
     "oxlint": "^1.95.0",
-    "typescript": "^7.0.2"
+    "supertest": "^7.3.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
