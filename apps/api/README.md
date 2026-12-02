@@ -85,6 +85,8 @@ apps/api/
 │  ├─ index.ts          starts the server, closes it and the database pool on SIGINT/SIGTERM
 │  ├─ app.ts            builds the Express app: middleware, routers, 404 and error handlers
 │  ├─ db.ts             the one pg Pool, built from DATABASE_URL
+│  ├─ db/
+│  │  └─ migrate.ts     runMigrations(client): applies new migration files, never closes the pool
 │  ├─ features/         one folder per feature
 │  │  ├─ auth/          login, logout, /api/me: routes, queries, zod schemas
 │  │  ├─ health/        GET /api/health
@@ -98,7 +100,7 @@ apps/api/
 │     └─ session-cookie.ts  session token, its SHA-256 hash, and the cookie options
 ├─ migrations/          numbered SQL files, applied in order (never edited after they run)
 └─ scripts/
-   ├─ migrate.ts        npm run db:migrate
+   ├─ migrate.ts        npm run db:migrate (calls runMigrations, then closes the pool)
    └─ create-user.ts    npm run user:create
 ```
 
