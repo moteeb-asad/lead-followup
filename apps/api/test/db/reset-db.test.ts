@@ -17,8 +17,7 @@ describe("APP_TABLES", () => {
     );
     const inDatabase = rows.map((row) => row.table_name).sort();
 
-    // A table missing from APP_TABLES is never emptied, so rows leak from one
-    // test into the next and the failures look random.
+    // A table missing from APP_TABLES is never emptied: rows leak between tests.
     expect(
       inDatabase,
       "A migration added a table: add it to APP_TABLES in test/helpers/reset-db.ts",
@@ -44,7 +43,7 @@ describe("resetDb", () => {
   }
 
   async function count(table: string) {
-    // `table` always comes from APP_TABLES in this file, never from input.
+    // `table` comes from APP_TABLES, never from input.
     const { rows } = await pool.query<{ n: number }>(
       `SELECT count(*)::int AS n FROM ${table}`,
     );
