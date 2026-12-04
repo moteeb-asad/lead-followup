@@ -1,5 +1,5 @@
 import pg from "pg";
-import { runMigrations } from "../src/db/migrate.ts";
+import { runMigrations } from "../../src/db/migrate.ts";
 
 // The only database the tests may touch. resetDb() empties the app tables, so
 // pointing a test run at any other database would destroy its data.

@@ -99,4 +99,5 @@ A small app that replies to new leads automatically and shows each lead's histor
 
 - [x] Migrations: numbered `.sql` files with a small runner script, not `node-pg-migrate`. See [decision 0005](decisions/0005-numbered-sql-migrations.md).
 - [x] Sessions: my own `sessions` table and middleware. See [decision 0006](decisions/0006-own-sessions-table.md).
+- [x] API tests: Vitest and supertest against a real, separate `lead_followup_test` database, no mocks. See [decision 0009](decisions/0009-tests-use-a-real-database.md).
 - [ ] Email for testing: Resend test mode, or Mailtrap? (week 3)

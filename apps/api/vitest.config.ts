@@ -11,10 +11,10 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     // Runs once before all tests: checks the database and applies migrations.
-    globalSetup: ["./test/global-setup.ts"],
+    globalSetup: ["./test/setup/global-setup.ts"],
     // Runs in every test file before its imports: points the pool at the
     // test database.
-    setupFiles: ["./test/setup-env.ts"],
+    setupFiles: ["./test/setup/setup-env.ts"],
     // Every test file shares one database, so files run one after another.
     fileParallelism: false,
   },

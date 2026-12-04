@@ -19,3 +19,8 @@ backups/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local AI agent files
+.claude/settings.local.json
+CLAUDE.local.md
+.claude/handoff.md
