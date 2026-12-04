@@ -72,10 +72,11 @@ Run from the repo root.
 | `npm run dev:api`                 | Starts the API on http://localhost:4000                                           |
 | `npm run check`                   | Runs the format check, lint and type check                                        |
 | `npm run build`                   | Builds every workspace                                                            |
+| `npm test`                        | Runs the API tests against `TEST_DATABASE_URL` (a separate `lead_followup_test`)  |
 | `npm run db:migrate -w apps/api`  | Applies new migrations to `DATABASE_URL` (from `apps/api/.env`)                   |
 | `npm run user:create -w apps/api` | Creates the admin user from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `apps/api/.env` |
 
-Test and backup commands are added here as they land.
+Backup commands are added here as they land.
 
 ## Layout
 
