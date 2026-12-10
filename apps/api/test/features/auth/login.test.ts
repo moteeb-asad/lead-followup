@@ -135,3 +135,24 @@ describe("the session row a login creates", () => {
     expect(expiresIn).toBeLessThanOrEqual(sevenDays);
   });
 });
+
+describe("the login rate limit", () => {
+  it("counts only failed logins", async () => {
+    const user = await createUser();
+    const login = (password: string) =>
+      request(app)
+        .post("/api/auth/login")
+        .send({ email: user.email, password });
+
+    // More successful logins than the limit of 10. None may count.
+    for (let i = 0; i < 12; i++) {
+      expect((await login(TEST_PASSWORD)).status).toBe(200);
+    }
+    // All 10 failures are still allowed, so the successes were not counted.
+    for (let i = 0; i < 10; i++) {
+      expect((await login("not-the-password")).status).toBe(401);
+    }
+    // The 11th failure is blocked, even though it would be a 401.
+    expect((await login("not-the-password")).status).toBe(429);
+  });
+});
