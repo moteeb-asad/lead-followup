@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.ts";
@@ -98,4 +99,39 @@ describe("POST /api/auth/login with a bad body", () => {
       expect(rows).toHaveLength(0);
     },
   );
+});
+
+describe("the session row a login creates", () => {
+  it("stores only the SHA-256 hash of the cookie token", async () => {
+    const user = await createUser();
+
+    const response = await request(app)
+      .post("/api/auth/login")
+      .send({ email: user.email, password: TEST_PASSWORD });
+
+    const cookies = response.headers["set-cookie"] as unknown as string[];
+    const sid = cookies.find((cookie) => cookie.startsWith("sid="));
+    const token = decodeURIComponent(sid!.split(";")[0].slice("sid=".length));
+    expect(token.length).toBeGreaterThan(0);
+
+    const { rows } = await pool.query<{
+      token_hash: string;
+      user_id: string;
+      expires_at: Date;
+    }>("SELECT token_hash, user_id, expires_at FROM sessions");
+
+    expect(rows).toHaveLength(1);
+    // Computed here with node:crypto, not with the app's own helper, so a bug
+    // in the helper can't hide itself.
+    expect(rows[0].token_hash).toBe(
+      createHash("sha256").update(token).digest("hex"),
+    );
+    expect(rows[0].token_hash).not.toBe(token);
+    expect(rows[0].user_id).toBe(user.id);
+
+    const sevenDays = 7 * 24 * 60 * 60 * 1000;
+    const expiresIn = rows[0].expires_at.getTime() - Date.now();
+    expect(expiresIn).toBeGreaterThan(sevenDays - 60_000);
+    expect(expiresIn).toBeLessThanOrEqual(sevenDays);
+  });
 });
