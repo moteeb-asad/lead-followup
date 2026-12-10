@@ -37,3 +37,32 @@ describe("POST /api/auth/login with the right password", () => {
     expect(sid).toContain(`Max-Age=${7 * 24 * 60 * 60}`);
   });
 });
+
+describe("POST /api/auth/login with wrong credentials", () => {
+  it("gives the same 401 for a wrong password and an unknown email", async () => {
+    const user = await createUser();
+
+    const wrongPassword = await request(app)
+      .post("/api/auth/login")
+      .send({ email: user.email, password: "not-the-password" });
+    const unknownEmail = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "nobody@example.com", password: TEST_PASSWORD });
+
+    expect(wrongPassword.status).toBe(401);
+    expect(unknownEmail.status).toBe(401);
+    // Same body, so an attacker can't tell which emails exist.
+    expect(unknownEmail.body).toEqual(wrongPassword.body);
+    expect(wrongPassword.body).toEqual({ error: "Email or password is wrong" });
+  });
+
+  it("sets no cookie on a failed login", async () => {
+    const user = await createUser();
+
+    const response = await request(app)
+      .post("/api/auth/login")
+      .send({ email: user.email, password: "not-the-password" });
+
+    expect(response.headers["set-cookie"]).toBeUndefined();
+  });
+});
