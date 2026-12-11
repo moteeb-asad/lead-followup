@@ -95,3 +95,73 @@ describe("POST /api/public/leads with a valid lead", () => {
     expect(lead.message).toBeNull();
   });
 });
+
+describe("POST /api/public/leads validation", () => {
+  const valid = () => ({
+    name: "Ada",
+    email: "ada@example.com",
+    phone: "555-0100",
+    service: "Roof repair",
+    message: "Please call me.",
+    submissionId: randomUUID(),
+  });
+
+  // 254 characters, the longest email allowed: 64 + "@" + 189.
+  const longestEmail = `${"a".repeat(64)}@${"b".repeat(63)}.${"b".repeat(63)}.${"b".repeat(57)}.com`;
+
+  const bad: [string, Record<string, unknown>][] = [
+    ["name blank", { name: "   " }],
+    ["name empty", { name: "" }],
+    ["name missing", { name: undefined }],
+    ["name over 100 characters", { name: "a".repeat(101) }],
+    ["email empty", { email: "" }],
+    ["email missing", { email: undefined }],
+    ["email malformed", { email: "not-an-email" }],
+    ["email over 254 characters", { email: `x${longestEmail}` }],
+    ["phone over 30 characters", { phone: "1".repeat(31) }],
+    ["service over 100 characters", { service: "a".repeat(101) }],
+    ["message over 5000 characters", { message: "a".repeat(5001) }],
+    ["submissionId missing", { submissionId: undefined }],
+    ["submissionId not a uuid", { submissionId: "not-a-uuid" }],
+    ["submissionId empty", { submissionId: "" }],
+    ["submissionId not a string", { submissionId: 42 }],
+  ];
+
+  it.each(bad)("returns 400 and saves nothing: %s", async (_name, change) => {
+    const response = await request(app)
+      .post("/api/public/leads")
+      .send({ ...valid(), ...change });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: expect.any(String) });
+    expect(await leadRows()).toHaveLength(0);
+  });
+
+  it("returns 400 for a body with nothing in it", async () => {
+    const response = await request(app).post("/api/public/leads").send({});
+
+    expect(response.status).toBe(400);
+    expect(await leadRows()).toHaveLength(0);
+  });
+
+  it("saves a lead with every field at its limit", async () => {
+    const response = await request(app)
+      .post("/api/public/leads")
+      .send({
+        name: "n".repeat(100),
+        email: longestEmail,
+        phone: "1".repeat(30),
+        service: "s".repeat(100),
+        message: "m".repeat(5000),
+        submissionId: randomUUID(),
+      });
+
+    expect(response.status).toBe(201);
+    const [lead] = await leadRows();
+    expect(lead.name).toHaveLength(100);
+    expect(lead.email).toHaveLength(254);
+    expect(lead.phone).toHaveLength(30);
+    expect(lead.service).toHaveLength(100);
+    expect(lead.message).toHaveLength(5000);
+  });
+});
