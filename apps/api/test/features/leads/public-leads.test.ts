@@ -350,3 +350,46 @@ describe("POST /api/public/leads same enquiry (decision 0008)", () => {
     expect(await leadRows()).toHaveLength(2);
   });
 });
+
+describe("POST /api/public/leads with no service and no message", () => {
+  const send = (body: Record<string, unknown>) =>
+    request(app)
+      .post("/api/public/leads")
+      .send({ name: "Ada", submissionId: randomUUID(), ...body });
+
+  // Empty, spaces and missing all become NULL, which counts as the same.
+  const empties: [string, Record<string, unknown>][] = [
+    ["empty strings", { service: "", message: "" }],
+    ["spaces", { service: "   ", message: "   " }],
+    ["left out", {}],
+  ];
+
+  it.each(empties)(
+    "saves one row when it is sent twice: %s",
+    async (_name, empty) => {
+      const first = await send({ email: "ada@example.com", ...empty });
+      const second = await send({ email: "ada@example.com", ...empty });
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      const rows = await leadRows();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].service).toBeNull();
+      expect(rows[0].message).toBeNull();
+    },
+  );
+
+  it("counts empty strings and a missing field as the same", async () => {
+    await send({ email: "ada@example.com", service: "", message: "" });
+    await send({ email: "ada@example.com" });
+
+    expect(await leadRows()).toHaveLength(1);
+  });
+
+  it("saves a second lead for a different email", async () => {
+    await send({ email: "ada@example.com" });
+    await send({ email: "grace@example.com" });
+
+    expect(await leadRows()).toHaveLength(2);
+  });
+});
