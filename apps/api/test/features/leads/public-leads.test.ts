@@ -177,3 +177,43 @@ describe("POST /api/public/leads rate limit", () => {
     expect(await leadRows()).toHaveLength(5);
   });
 });
+
+describe("POST /api/public/leads response", () => {
+  const send = (body: Record<string, unknown>) =>
+    request(app).post("/api/public/leads").send(body);
+  const lead = () => ({
+    name: "Ada",
+    email: "ada@example.com",
+    submissionId: randomUUID(),
+  });
+
+  // A new lead, a repeat and a bot all get the same answer, and none of them
+  // carries the lead's id.
+  const cases: [string, () => Promise<request.Response>][] = [
+    ["a new lead", () => send(lead())],
+    [
+      "a repeat",
+      async () => {
+        const body = lead();
+        await send(body);
+        return send(body);
+      },
+    ],
+    ["a bot", () => send({ ...lead(), company: "Acme" })],
+  ];
+
+  it.each(cases)("is only { ok: true }, no id: %s", async (_name, run) => {
+    const response = await run();
+
+    expect(response.status).toBe(201);
+    expect(response.body).toEqual({ ok: true });
+    expect(response.headers.location).toBeUndefined();
+
+    // Whatever id the row got, it is nowhere in the answer.
+    const { rows } = await pool.query<{ id: string }>("SELECT id FROM leads");
+    for (const row of rows) {
+      expect(response.text).not.toContain(`"${row.id}"`);
+      expect(response.text).not.toMatch(new RegExp(`:\\s*${row.id}\\b`));
+    }
+  });
+});
