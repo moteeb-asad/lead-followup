@@ -6,18 +6,18 @@ import { publicLeadBody } from "./leads.schemas.ts";
 
 export const publicLeadsRouter = Router();
 
-// Honeypot (decision 0004): the form has a hidden "company" field that people
-// never see. A bot fills it in. Answer exactly as if the lead was saved, so
-// the bot doesn't learn it was caught, but save nothing. This runs before
-// validation, so a bot can't tell the two apart by getting a 400.
+// Honeypot (decision 0004). The form sends "" in the hidden company field, so
+// any other value is a bot. Reply 201 and save nothing. It runs before
+// validation, so a bot never sees a 400.
 const honeypot: RequestHandler = (req, res, next) => {
   const body: unknown = req.body;
   if (
     typeof body === "object" &&
     body !== null &&
     "company" in body &&
-    typeof body.company === "string" &&
-    body.company.trim() !== ""
+    body.company !== undefined &&
+    body.company !== null &&
+    body.company !== ""
   ) {
     res.status(201).json({ ok: true });
     return;
@@ -25,17 +25,14 @@ const honeypot: RequestHandler = (req, res, next) => {
   next();
 };
 
-// POST /api/public/leads: the lead form on /form. Public, so it is rate
-// limited and never returns the lead's id.
+// Public, so it never returns the lead's id.
 publicLeadsRouter.post(
   "/",
   publicLeadLimiter,
   honeypot,
   validate(publicLeadBody),
   async (req, res) => {
-    // A repeat (same submissionId, or the same email, service and message)
-    // saves nothing but gets the same answer. The sender can't tell a repeat
-    // from a new lead, and the person already has what they asked for.
+    // A repeat saves nothing but still gets 201 (decision 0008).
     const { submissionId, ...lead } = req.body;
     await createLead(lead, "form", submissionId);
     res.status(201).json({ ok: true });

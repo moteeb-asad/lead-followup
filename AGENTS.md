@@ -103,6 +103,7 @@ docs/
 - Database access is plain SQL through `pg` with parameters (`$1`, `$2`). Never build SQL by joining strings. No ORM.
 - Schema changes only through a new numbered migration. Never edit a migration that has already run.
 - The API never sends email directly. It writes to the `messages` outbox, and the worker sends.
+- Comments are short, and only where the code can't say it: a reason, a trap, or a rule that isn't obvious. Don't comment what the code already shows, and don't write multi-line blocks when one line will do.
 
 ### Web app layers
 
