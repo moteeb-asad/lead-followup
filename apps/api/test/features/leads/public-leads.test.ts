@@ -241,3 +241,49 @@ describe("POST /api/public/leads honeypot", () => {
     expect(await leadRows()).toHaveLength(1);
   });
 });
+
+describe("POST /api/public/leads repeats", () => {
+  const send = (body: Record<string, unknown>) =>
+    request(app).post("/api/public/leads").send(body);
+
+  it("saves one row when the same submissionId is sent twice", async () => {
+    const lead = {
+      name: "Ada",
+      email: "ada@example.com",
+      message: "Please call me.",
+      submissionId: randomUUID(),
+    };
+
+    const first = await send(lead);
+    const second = await send(lead);
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.body).toEqual(first.body);
+    expect(await leadRows()).toHaveLength(1);
+  });
+
+  it("uses the submissionId alone, even when the content differs", async () => {
+    // A different message means the content rule can't be what stops it.
+    const submissionId = randomUUID();
+
+    const first = await send({
+      name: "Ada",
+      email: "ada@example.com",
+      message: "First message",
+      submissionId,
+    });
+    const second = await send({
+      name: "Ada",
+      email: "ada@example.com",
+      message: "Second message",
+      submissionId,
+    });
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    const rows = await leadRows();
+    expect(rows).toHaveLength(1);
+    expect(rows[0].message).toBe("First message");
+  });
+});
