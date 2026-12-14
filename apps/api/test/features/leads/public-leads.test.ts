@@ -287,3 +287,66 @@ describe("POST /api/public/leads repeats", () => {
     expect(rows[0].message).toBe("First message");
   });
 });
+
+describe("POST /api/public/leads same enquiry (decision 0008)", () => {
+  const original = {
+    name: "Ada",
+    email: "ada@example.com",
+    phone: "555-0100",
+    service: "Roof repair",
+    message: "Please call me.",
+  };
+
+  // Sends the original lead, then a second one with some fields changed and a
+  // new submissionId, so only the content rule can be what stops it.
+  async function sendTwice(change: Record<string, unknown>) {
+    const first = await request(app)
+      .post("/api/public/leads")
+      .send({ ...original, submissionId: randomUUID() });
+    const second = await request(app)
+      .post("/api/public/leads")
+      .send({ ...original, ...change, submissionId: randomUUID() });
+    return { first, second };
+  }
+
+  const repeats: [string, Record<string, unknown>][] = [
+    ["nothing changed", {}],
+    ["a different name", { name: "Someone Else" }],
+    ["a different phone", { phone: "999-0000" }],
+    ["no phone", { phone: "" }],
+    ["a different email case", { email: "ADA@Example.COM" }],
+    ["spaces around the email", { email: "  ada@example.com  " }],
+    ["spaces around the service", { service: "  Roof repair  " }],
+    ["spaces around the message", { message: "  Please call me.  " }],
+  ];
+
+  it.each(repeats)(
+    "answers 201 and keeps one row: %s",
+    async (_name, change) => {
+      const { first, second } = await sendTwice(change);
+
+      expect(first.status).toBe(201);
+      expect(second.status).toBe(201);
+      expect(second.body).toEqual(first.body);
+      const rows = await leadRows();
+      expect(rows).toHaveLength(1);
+      // The first lead is kept as it was.
+      expect(rows[0].name).toBe("Ada");
+      expect(rows[0].phone).toBe("555-0100");
+    },
+  );
+
+  const different: [string, Record<string, unknown>][] = [
+    ["a different message", { message: "Call me tomorrow." }],
+    ["a different service", { service: "Gutter cleaning" }],
+    ["a different email", { email: "grace@example.com" }],
+  ];
+
+  it.each(different)("saves a second lead: %s", async (_name, change) => {
+    const { first, second } = await sendTwice(change);
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(await leadRows()).toHaveLength(2);
+  });
+});
