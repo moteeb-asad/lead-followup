@@ -4,6 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.ts";
 import { pool } from "../../../src/db.ts";
 import { resetRateLimits } from "../../../src/middleware/rate-limit.ts";
+import { leadRows } from "../../helpers/leads.ts";
 import { resetDb } from "../../helpers/reset-db.ts";
 
 const app = createApp();
@@ -16,24 +17,6 @@ beforeEach(async () => {
 afterAll(async () => {
   await pool.end();
 });
-
-type LeadRow = {
-  name: string;
-  email: string;
-  phone: string | null;
-  service: string | null;
-  message: string | null;
-  source: string;
-  external_id: string | null;
-  status: string;
-};
-
-async function leadRows() {
-  const { rows } = await pool.query<LeadRow>(
-    "SELECT name, email, phone, service, message, source, external_id, status FROM leads",
-  );
-  return rows;
-}
 
 describe("POST /api/public/leads with a valid lead", () => {
   it("saves the lead with trimmed name, lowercased email and NULL for empty fields", async () => {
