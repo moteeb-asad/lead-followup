@@ -432,3 +432,32 @@ describe("POST /api/public/leads sent at the same moment", () => {
     expect(await leadRows()).toHaveLength(1);
   });
 });
+
+describe("POST /api/public/leads rate limit", () => {
+  const send = (n: number) =>
+    request(app)
+      .post("/api/public/leads")
+      .send({
+        name: "Ada",
+        email: `ada${n}@example.com`,
+        submissionId: randomUUID(),
+      });
+
+  it("allows 5 requests in a minute and blocks the 6th with Retry-After", async () => {
+    for (let n = 1; n <= 5; n++) {
+      expect((await send(n)).status).toBe(201);
+    }
+
+    const blocked = await send(6);
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({
+      error: "Too many requests. Try again in a minute.",
+    });
+    const retryAfter = Number(blocked.headers["retry-after"]);
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(60);
+    // The blocked lead was never saved.
+    expect(await leadRows()).toHaveLength(5);
+  });
+});
