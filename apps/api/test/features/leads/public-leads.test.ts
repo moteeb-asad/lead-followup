@@ -393,3 +393,42 @@ describe("POST /api/public/leads with no service and no message", () => {
     expect(await leadRows()).toHaveLength(2);
   });
 });
+
+describe("POST /api/public/leads sent at the same moment", () => {
+  const lead = () => ({
+    name: "Ada",
+    email: "ada@example.com",
+    phone: "555-0100",
+    service: "Roof repair",
+    message: "Please call me.",
+  });
+
+  const sendAll = (bodies: Record<string, unknown>[]) =>
+    Promise.all(
+      bodies.map((body) => request(app).post("/api/public/leads").send(body)),
+    );
+
+  it("saves one row for four identical requests", async () => {
+    const submissionId = randomUUID();
+
+    const responses = await sendAll(
+      Array.from({ length: 4 }, () => ({ ...lead(), submissionId })),
+    );
+
+    expect(responses.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect(await leadRows()).toHaveLength(1);
+  });
+
+  it("saves one row for four requests with the same content and different submissionIds", async () => {
+    // Only the unique index can stop these: no two share a submissionId.
+    const responses = await sendAll(
+      Array.from({ length: 4 }, () => ({
+        ...lead(),
+        submissionId: randomUUID(),
+      })),
+    );
+
+    expect(responses.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+    expect(await leadRows()).toHaveLength(1);
+  });
+});
