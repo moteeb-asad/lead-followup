@@ -19,4 +19,18 @@ describe("GET /api/health", () => {
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ status: "ok", database: "up" });
   });
+
+  it("allows 60 requests in a minute and blocks the 61st", async () => {
+    for (let i = 0; i < 60; i++) {
+      expect((await request(app).get("/api/health")).status).toBe(200);
+    }
+
+    const blocked = await request(app).get("/api/health");
+
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toEqual({
+      error: "Too many requests. Try again in a minute.",
+    });
+    expect(Number(blocked.headers["retry-after"])).toBeGreaterThan(0);
+  });
 });
