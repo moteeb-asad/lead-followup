@@ -3,7 +3,11 @@ import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.ts";
 import { pool } from "../../../src/db.ts";
 import { resetRateLimits } from "../../../src/middleware/rate-limit.ts";
-import { createUser, TEST_PASSWORD } from "../../helpers/auth.ts";
+import {
+  createUser,
+  loggedInAgent,
+  TEST_PASSWORD,
+} from "../../helpers/auth.ts";
 import { insertLead } from "../../helpers/leads.ts";
 import { resetDb } from "../../helpers/reset-db.ts";
 
@@ -70,5 +74,105 @@ describe("GET /api/leads without a session", () => {
     const response = await request(app).get("/api/leads?status=bogus&page=0");
 
     expect(response.status).toBe(401);
+  });
+});
+
+type ListBody = {
+  items: { id: string; name: string }[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+const HOUR = 60 * 60 * 1000;
+
+// Seeds `count` leads, "Lead 1" the oldest and "Lead <count>" the newest.
+async function seedLeads(count: number) {
+  const start = Date.now() - count * HOUR;
+  for (let n = 1; n <= count; n++) {
+    await insertLead({
+      name: `Lead ${n}`,
+      createdAt: new Date(start + n * HOUR),
+    });
+  }
+}
+
+const names = (body: ListBody) => body.items.map((item) => item.name);
+
+describe("GET /api/leads order and paging", () => {
+  it("lists the newest lead first", async () => {
+    await seedLeads(4);
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get("/api/leads");
+
+    expect(response.status).toBe(200);
+    expect(names(response.body)).toEqual([
+      "Lead 4",
+      "Lead 3",
+      "Lead 2",
+      "Lead 1",
+    ]);
+  });
+
+  it("returns the right slice and the same total on every page", async () => {
+    await seedLeads(7);
+    const agent = await loggedInAgent(app);
+
+    const first = await agent.get("/api/leads?page=1&pageSize=3");
+    const second = await agent.get("/api/leads?page=2&pageSize=3");
+    const third = await agent.get("/api/leads?page=3&pageSize=3");
+
+    expect(names(first.body)).toEqual(["Lead 7", "Lead 6", "Lead 5"]);
+    expect(names(second.body)).toEqual(["Lead 4", "Lead 3", "Lead 2"]);
+    expect(names(third.body)).toEqual(["Lead 1"]);
+    for (const response of [first, second, third]) {
+      expect(response.body.total).toBe(7);
+      expect(response.body.pageSize).toBe(3);
+    }
+    expect([first, second, third].map((r) => r.body.page)).toEqual([1, 2, 3]);
+  });
+
+  it("returns an empty page, with the total, past the last page", async () => {
+    await seedLeads(7);
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get("/api/leads?page=4&pageSize=3");
+
+    expect(response.status).toBe(200);
+    expect(response.body.items).toEqual([]);
+    expect(response.body.total).toBe(7);
+  });
+
+  it("starts at page 1 with 20 a page when the query is empty", async () => {
+    await seedLeads(25);
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get("/api/leads");
+
+    expect(response.body.page).toBe(1);
+    expect(response.body.pageSize).toBe(20);
+    expect(response.body.items).toHaveLength(20);
+    expect(response.body.total).toBe(25);
+    expect(names(response.body)[0]).toBe("Lead 25");
+  });
+
+  it("keeps a stable order, with no repeats or gaps, when leads share a time", async () => {
+    const createdAt = new Date(Date.now() - HOUR);
+    for (let n = 1; n <= 5; n++) {
+      await insertLead({ name: `Same ${n}`, createdAt });
+    }
+    const agent = await loggedInAgent(app);
+
+    const first = await agent.get("/api/leads?page=1&pageSize=2");
+    const second = await agent.get("/api/leads?page=2&pageSize=2");
+    const third = await agent.get("/api/leads?page=3&pageSize=2");
+
+    // Same time: the later insert (higher id) comes first.
+    expect([
+      ...names(first.body),
+      ...names(second.body),
+      ...names(third.body),
+    ]).toEqual(["Same 5", "Same 4", "Same 3", "Same 2", "Same 1"]);
   });
 });
