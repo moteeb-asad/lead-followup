@@ -176,3 +176,77 @@ describe("GET /api/leads order and paging", () => {
     ]).toEqual(["Same 5", "Same 4", "Same 3", "Same 2", "Same 1"]);
   });
 });
+
+describe("GET /api/leads filters", () => {
+  // Oldest first, so the list shows F, E, D, C, B, A.
+  const seed = async () => {
+    const rows = [
+      ["A", "new", "form"],
+      ["B", "new", "webhook"],
+      ["C", "contacted", "form"],
+      ["D", "won", "webhook"],
+      ["E", "lost", "form"],
+      ["F", "new", "form"],
+    ] as const;
+    const start = Date.now() - rows.length * HOUR;
+    for (const [index, [name, status, source]] of rows.entries()) {
+      await insertLead({
+        name,
+        status,
+        source,
+        createdAt: new Date(start + (rows.length - index) * HOUR),
+      });
+    }
+  };
+
+  const filtered: [string, string, string[]][] = [
+    ["no filter", "", ["A", "B", "C", "D", "E", "F"]],
+    ["status new", "status=new", ["A", "B", "F"]],
+    ["status contacted", "status=contacted", ["C"]],
+    ["status won", "status=won", ["D"]],
+    ["status lost", "status=lost", ["E"]],
+    ["source form", "source=form", ["A", "C", "E", "F"]],
+    ["source webhook", "source=webhook", ["B", "D"]],
+    ["status new and source form", "status=new&source=form", ["A", "F"]],
+    ["status new and source webhook", "status=new&source=webhook", ["B"]],
+    ["status won and source form", "status=won&source=form", []],
+  ];
+
+  it.each(filtered)(
+    "returns only the matching leads, and a total that follows: %s",
+    async (_name, query, expected) => {
+      await seed();
+      const agent = await loggedInAgent(app);
+
+      const response = await agent.get(`/api/leads?${query}`);
+
+      expect(response.status).toBe(200);
+      expect(names(response.body)).toEqual(expected);
+      expect(response.body.total).toBe(expected.length);
+    },
+  );
+
+  it("pages inside a filter, with the total of the whole filter", async () => {
+    await seed();
+    const agent = await loggedInAgent(app);
+
+    const first = await agent.get("/api/leads?status=new&pageSize=2&page=1");
+    const second = await agent.get("/api/leads?status=new&pageSize=2&page=2");
+
+    expect(names(first.body)).toEqual(["A", "B"]);
+    expect(names(second.body)).toEqual(["F"]);
+    expect(first.body.total).toBe(3);
+    expect(second.body.total).toBe(3);
+  });
+
+  it("every item in the answer has the filtered status and source", async () => {
+    await seed();
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get("/api/leads?status=new&source=form");
+
+    for (const item of response.body.items) {
+      expect(item).toMatchObject({ status: "new", source: "form" });
+    }
+  });
+});
