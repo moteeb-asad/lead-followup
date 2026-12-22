@@ -132,6 +132,7 @@ PostgreSQL through `pg`, with parameterized SQL (`$1`, `$2`) and no ORM ([decisi
 | `users`             | `0001_create_users.sql`                                  | The admin login. Passwords are stored as argon2id hashes.                                            |
 | `sessions`          | `0002_create_sessions.sql`                               | Only the SHA-256 hash of each session token, with an expiry                                          |
 | `leads`             | `0003_create_leads.sql`, `0004_leads_unique_content.sql` | Leads from the form (and later the webhook). The same email, service and message is saved only once. |
+| `activity_log`      | `0005_create_activity_log.sql`                           | Each lead's timeline: when it arrived (`created`) and every status change, with who made it          |
 | `schema_migrations` | created by the runner                                    | Which migration files have already run                                                               |
 
 Schema changes go in a new numbered file in `migrations/` ([decision 0005](../../docs/decisions/0005-numbered-sql-migrations.md)). The setup steps for a new machine are in the [root README](../../README.md#run-locally).
