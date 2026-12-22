@@ -321,3 +321,75 @@ describe("GET /api/leads with an invalid query", () => {
     expect(list.body.total).toBe(3);
   });
 });
+
+describe("GET /api/leads with no leads", () => {
+  it("returns an empty list and a total of 0", async () => {
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get("/api/leads");
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      pageSize: 20,
+    });
+  });
+
+  it("returns the same with filters and a later page", async () => {
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get(
+      "/api/leads?status=new&source=form&page=3&pageSize=10",
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      items: [],
+      total: 0,
+      page: 3,
+      pageSize: 10,
+    });
+  });
+});
+
+describe("GET /api/leads item fields", () => {
+  it("leaves out the full message and keeps only the list fields", async () => {
+    const message = `SECRET-MESSAGE-${"x".repeat(5000 - 15)}`;
+    expect(message).toHaveLength(5000);
+    await insertLead({
+      name: "Ada",
+      phone: "555-0100",
+      service: "Roof",
+      message,
+    });
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get("/api/leads");
+
+    expect(response.status).toBe(200);
+    expect(response.body.items).toHaveLength(1);
+    const [item] = response.body.items;
+    expect(item).not.toHaveProperty("message");
+    expect(response.text).not.toContain("SECRET-MESSAGE-");
+    // The exact list, so a new field can't be added by accident.
+    expect(Object.keys(item).sort()).toEqual([
+      "createdAt",
+      "email",
+      "id",
+      "name",
+      "phone",
+      "service",
+      "source",
+      "status",
+    ]);
+    expect(item).toMatchObject({
+      name: "Ada",
+      phone: "555-0100",
+      service: "Roof",
+      source: "form",
+      status: "new",
+    });
+  });
+});
