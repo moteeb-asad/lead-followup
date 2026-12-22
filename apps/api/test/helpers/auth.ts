@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import argon2 from "argon2";
+import request from "supertest";
 import { pool } from "../../src/db.ts";
 
 export const TEST_EMAIL = "admin@example.com";
@@ -32,4 +33,14 @@ export async function createSessionRow(
     "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)",
     [createHash("sha256").update(token).digest("hex"), userId, expiresAt],
   );
+}
+
+// A supertest agent that is already logged in, like a browser with a session.
+export async function loggedInAgent(app: Parameters<typeof request>[0]) {
+  const user = await createUser();
+  const agent = request.agent(app);
+  await agent
+    .post("/api/auth/login")
+    .send({ email: user.email, password: TEST_PASSWORD });
+  return agent;
 }
