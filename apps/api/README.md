@@ -18,6 +18,7 @@ Every route lives under `/api`. A route is either public, or needs a logged-in s
 | GET    | `/api/me`           | Logged in                                 | The current user, used by the web app to check the session.       |
 | GET    | `/api/leads`        | Logged in                                 | One page of leads for the leads table, filtered and newest first. |
 | POST   | `/api/public/leads` | Public, rate limited (5 per minute)       | Saves a lead from the public form on `/form`, with a honeypot.    |
+| GET    | `/api/endpoints`    | Logged in, development only               | Lists every route with its method, path and `requireAuth` flag.   |
 
 ### Request and response details
 
@@ -36,6 +37,11 @@ Every route lives under `/api`. A route is either public, or needs a logged-in s
 **`POST /api/auth/logout`**
 
 - No body. Always `204`, with or without a session.
+
+**`GET /api/endpoints`**
+
+- Only mounted when `NODE_ENV` is not `production`, so it doesn't exist on the live server. Log in first, then open it in the browser.
+- `200 [{"method","path","auth"}, ...]`, or `401` without a session. New routers must be added to the `routers` list in `app.ts`, or they won't show here.
 
 **`GET /api/me`**
 
@@ -97,7 +103,8 @@ apps/api/
 │  │  ├─ validate.ts      checks req.body (or req.query) against a zod schema, returns 400 if it fails
 │  │  └─ rate-limit.ts    the login and public-lead limiters
 │  └─ lib/
-│     └─ session-cookie.ts  session token, its SHA-256 hash, and the cookie options
+│     ├─ session-cookie.ts  session token, its SHA-256 hash, and the cookie options
+│     └─ list-endpoints.ts  builds the route list for GET /api/endpoints
 ├─ migrations/          numbered SQL files, applied in order (never edited after they run)
 ├─ scripts/
 │  ├─ migrate.ts        npm run db:migrate (calls runMigrations, then closes the pool)
