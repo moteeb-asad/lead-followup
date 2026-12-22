@@ -250,3 +250,74 @@ describe("GET /api/leads filters", () => {
     }
   });
 });
+
+describe("GET /api/leads with an invalid query", () => {
+  const invalid: [string, string][] = [
+    ["status not in the list", "status=bogus"],
+    ["status in upper case", "status=NEW"],
+    ["status empty", "status="],
+    ["status given twice", "status=new&status=won"],
+    ["source not in the list", "source=email"],
+    ["source empty", "source="],
+    ["page 0", "page=0"],
+    ["page negative", "page=-1"],
+    ["page not a number", "page=abc"],
+    ["page with a fraction", "page=1.5"],
+    ["page blank", "page=%20"],
+    ["page too big for a number", "page=99999999999999999999"],
+    ["page in exponent form", "page=1e308"],
+    ["page Infinity", "page=Infinity"],
+    ["pageSize 0", "pageSize=0"],
+    ["pageSize 101", "pageSize=101"],
+    ["pageSize negative", "pageSize=-5"],
+    ["pageSize not a number", "pageSize=abc"],
+    ["pageSize with a fraction", "pageSize=2.5"],
+  ];
+
+  it.each(invalid)("returns 400 with a message: %s", async (_name, query) => {
+    await seedLeads(3);
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get(`/api/leads?${query}`);
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: expect.any(String) });
+  });
+
+  it("accepts the edges of the allowed range", async () => {
+    await seedLeads(3);
+    const agent = await loggedInAgent(app);
+
+    for (const query of ["page=1", "pageSize=1", "pageSize=100"]) {
+      const response = await agent.get(`/api/leads?${query}`);
+      expect(response.status, query).toBe(200);
+    }
+  });
+
+  // If a filter reached the SQL as text, the first would return every lead
+  // and the second would damage the table.
+  const attacks = [
+    "new' OR '1'='1",
+    "new'; DROP TABLE leads; --",
+    'new" OR 1=1 --',
+    "1 UNION SELECT id, email FROM users",
+  ];
+
+  it.each(attacks)("never puts %s into SQL", async (attack) => {
+    await seedLeads(3);
+    const agent = await loggedInAgent(app);
+    const encoded = encodeURIComponent(attack);
+
+    for (const field of ["status", "source"]) {
+      const response = await agent.get(`/api/leads?${field}=${encoded}`);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: expect.any(String) });
+    }
+
+    const { rows } = await pool.query("SELECT 1 FROM leads");
+    expect(rows).toHaveLength(3);
+    const list = await agent.get("/api/leads");
+    expect(list.body.total).toBe(3);
+  });
+});
