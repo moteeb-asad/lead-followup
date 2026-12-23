@@ -80,7 +80,7 @@ export async function getLead(id: string) {
   if (!lead.rows[0]) return undefined;
 
   const timeline = await pool.query<TimelineEntry>(
-    `SELECT id, lead_id, type, from_status AS "fromStatus", to_status AS "toStatus",
+    `SELECT id, lead_id AS "leadId", type, from_status AS "fromStatus", to_status AS "toStatus",
             user_id AS "userId", created_at AS "createdAt"
        FROM activity_log
       WHERE lead_id = $1

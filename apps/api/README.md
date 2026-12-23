@@ -66,7 +66,7 @@ Every route lives under `/api`. A route is either public, or needs a logged-in s
 - `:id` is a positive whole number of at most 18 digits. Anything else returns `400`.
 - `200 {"lead": {...}, "timeline": [...]}`
   - `lead` is `{ id, name, email, phone, service, message, source, status, createdAt, updatedAt }`. `id` is a string. `phone`, `service` and `message` can be `null`.
-  - `timeline` is the lead's `activity_log` rows, oldest first: `{ id, type, fromStatus, toStatus, userId, createdAt }`. `type` is `created` (the lead arrived) or `status_changed`. `fromStatus`, `toStatus` and `userId` are `null` for `created`.
+  - `timeline` is the lead's `activity_log` rows, oldest first: `{ id, leadId, type, fromStatus, toStatus, userId, createdAt }`. `type` is `created` (the lead arrived) or `status_changed`. `fromStatus`, `toStatus` and `userId` are `null` for `created`.
 - `404 {"error":"Lead not found"}` for an id with no lead, `401 {"error":"Not logged in"}` without a session (checked before the id).
 
 **`POST /api/public/leads`**

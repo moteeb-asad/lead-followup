@@ -26,6 +26,7 @@ export type LeadDetail = LeadListItem & {
 
 export type TimelineEntry = {
   id: string;
+  leadId: string;
   type: ActivityType;
   fromStatus: LeadStatus | null;
   toStatus: LeadStatus | null;
