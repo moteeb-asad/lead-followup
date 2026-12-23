@@ -10,15 +10,17 @@ The reasons behind the main choices are in [docs/decisions/](../../docs/decision
 
 Every route lives under `/api`. A route is either public, or needs a logged-in session (`requireAuth`). Public routes need a reason in `docs/PLAN.md`.
 
-| Method | Route               | Access                                    | What it does                                                      |
-| ------ | ------------------- | ----------------------------------------- | ----------------------------------------------------------------- |
-| GET    | `/api/health`       | Public, rate limited (60 per minute)      | Uptime check. Also checks the database connection.                |
-| POST   | `/api/auth/login`   | Public, rate limited (10 failed per 15 m) | Checks email and password, sets the session cookie.               |
-| POST   | `/api/auth/logout`  | Public                                    | Deletes the session row and clears the cookie.                    |
-| GET    | `/api/me`           | Logged in                                 | The current user, used by the web app to check the session.       |
-| GET    | `/api/leads`        | Logged in                                 | One page of leads for the leads table, filtered and newest first. |
-| POST   | `/api/public/leads` | Public, rate limited (5 per minute)       | Saves a lead from the public form on `/form`, with a honeypot.    |
-| GET    | `/api/endpoints`    | Logged in, development only               | Lists every route with its method, path and `requireAuth` flag.   |
+| Method | Route               | Access                                    | What it does                                                          |
+| ------ | ------------------- | ----------------------------------------- | --------------------------------------------------------------------- |
+| GET    | `/api/health`       | Public, rate limited (60 per minute)      | Uptime check. Also checks the database connection.                    |
+| POST   | `/api/auth/login`   | Public, rate limited (10 failed per 15 m) | Checks email and password, sets the session cookie.                   |
+| POST   | `/api/auth/logout`  | Public                                    | Deletes the session row and clears the cookie.                        |
+| GET    | `/api/me`           | Logged in                                 | The current user, used by the web app to check the session.           |
+| GET    | `/api/leads`        | Logged in                                 | One page of leads for the leads table, filtered and newest first.     |
+| GET    | `/api/leads/:id`    | Logged in                                 | One lead with every field and its timeline, for the lead detail page. |
+| PATCH  | `/api/leads/:id`    | Logged in                                 | Changes a lead's status and writes it to the timeline.                |
+| POST   | `/api/public/leads` | Public, rate limited (5 per minute)       | Saves a lead from the public form on `/form`, with a honeypot.        |
+| GET    | `/api/endpoints`    | Logged in, development only               | Lists every route with its method, path and `requireAuth` flag.       |
 
 ### Request and response details
 
@@ -60,6 +62,28 @@ Every route lives under `/api`. A route is either public, or needs a logged-in s
   - Newest first. `total` is the number of leads that match the filters, not the size of this page. A page past the end returns no items and the same `total`.
 - `401 {"error":"Not logged in"}` without a session. The login check runs before the query is checked, so someone logged out gets `401` for any query.
 
+**`GET /api/leads/:id`**
+
+- `:id` is a positive whole number of at most 18 digits. Anything else returns `400`.
+- `200 {"lead": {...}, "timeline": [...]}`
+  - `lead` is `{ id, name, email, phone, service, message, source, status, createdAt, updatedAt }`. `id` is a string. `phone`, `service` and `message` can be `null`.
+  - `timeline` is the lead's `activity_log` rows, oldest first: `{ id, leadId, type, fromStatus, toStatus, userId, createdAt }`. `type` is `created` (the lead arrived) or `status_changed`. `fromStatus`, `toStatus` and `userId` are `null` for `created`.
+- `404 {"error":"Lead not found"}` for an id with no lead, `401 {"error":"Not logged in"}` without a session (checked before the id).
+
+**`PATCH /api/leads/:id`**
+
+- Body: `{ "from": status, "status": status }`, sent as JSON. A status is `new`, `contacted`, `won` or `lost`. `from` is the status the sender saw on screen.
+- `409` when the lead's status is no longer `from`, because someone else changed it first. Nothing is saved: reload the lead and try again.
+- Only these changes are allowed. `won` and `lost` are final, and sending the current status again is rejected too.
+
+  | From        | To                  |
+  | ----------- | ------------------- |
+  | `new`       | `contacted`, `lost` |
+  | `contacted` | `won`, `lost`       |
+
+- `200` with the updated lead (same shape as `lead` above). The change and its `status_changed` timeline row, with the user who made it, are saved in one transaction.
+- `400` for a bad id, a bad body or a change that isn't allowed, `404 {"error":"Lead not found"}`, `401` without a session, `403` for a cross-site browser request.
+
 **`POST /api/public/leads`**
 
 - Body: `{ "submissionId": uuid, "name": string, "email": string, "phone"?: string, "service"?: string, "message"?: string, "company"?: string }`
@@ -96,7 +120,7 @@ apps/api/
 │  ├─ features/         one folder per feature
 │  │  ├─ auth/          login, logout, /api/me: routes, queries, zod schemas
 │  │  ├─ health/        GET /api/health
-│  │  └─ leads/         leads list and public lead form routes, queries, zod schemas
+│  │  └─ leads/         leads list, lead detail and public lead form routes, queries, zod schemas
 │  ├─ middleware/
 │  │  ├─ require-auth.ts  lets a request through only with a valid session cookie
 │  │  ├─ csrf.ts          blocks cross-site browser requests that change data
@@ -121,7 +145,7 @@ apps/api/
 └─ vitest.config.ts     Vitest config: test files run one after another
 ```
 
-Each feature folder follows one pattern: `*.routes.ts` handles the request, `*.queries.ts` holds the SQL, `*.schemas.ts` holds the zod schemas. Routes never build SQL, and queries never touch `req` or `res`.
+Each feature folder follows one pattern: `*.routes.ts` handles the request, `*.queries.ts` holds the SQL, `*.schemas.ts` holds the zod schemas, and `*.types.ts` holds the shapes that queries return, and `*.constants.ts` holds fixed lists and limits. Routes never build SQL, and queries never touch `req` or `res`.
 
 ## Database
 
@@ -132,6 +156,7 @@ PostgreSQL through `pg`, with parameterized SQL (`$1`, `$2`) and no ORM ([decisi
 | `users`             | `0001_create_users.sql`                                  | The admin login. Passwords are stored as argon2id hashes.                                            |
 | `sessions`          | `0002_create_sessions.sql`                               | Only the SHA-256 hash of each session token, with an expiry                                          |
 | `leads`             | `0003_create_leads.sql`, `0004_leads_unique_content.sql` | Leads from the form (and later the webhook). The same email, service and message is saved only once. |
+| `activity_log`      | `0005_create_activity_log.sql`                           | Each lead's timeline: when it arrived (`created`) and every status change, with who made it          |
 | `schema_migrations` | created by the runner                                    | Which migration files have already run                                                               |
 
 Schema changes go in a new numbered file in `migrations/` ([decision 0005](../../docs/decisions/0005-numbered-sql-migrations.md)). The setup steps for a new machine are in the [root README](../../README.md#run-locally).

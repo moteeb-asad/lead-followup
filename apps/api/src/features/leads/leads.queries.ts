@@ -1,22 +1,29 @@
 import { pool } from "../../db.ts";
+import { allowedStatusChanges } from "./leads.constants.ts";
 import type { ListLeadsQuery, NewLead } from "./leads.schemas.ts";
+import type {
+  LeadDetail,
+  LeadListItem,
+  LeadSource,
+  LeadStatus,
+  TimelineEntry,
+} from "./leads.types.ts";
 
-// The one place a lead is inserted. The public form uses it now, and the
-// webhook route will too, with its own source and external_id.
-// Returns undefined, and saves nothing, when the lead already exists: either
-// the same (source, external_id), which is a retried request, or the same
-// email, service and message (migration 0004), whoever sent it. A NULL
-// external_id never matches, so it only dedupes on the content.
 export async function createLead(
   lead: NewLead,
-  source: "form" | "webhook",
+  source: LeadSource,
   externalId: string | null = null,
 ) {
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO leads (name, email, phone, service, message, source, external_id)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT DO NOTHING
-     RETURNING id`,
+    `WITH lead AS (
+       INSERT INTO leads (name, email, phone, service, message, source, external_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT DO NOTHING
+       RETURNING id, created_at
+     )
+     INSERT INTO activity_log (lead_id, type, created_at)
+     SELECT id, 'created', created_at FROM lead
+     RETURNING lead_id AS id`,
     [
       lead.name,
       lead.email,
@@ -29,17 +36,6 @@ export async function createLead(
   );
   return rows[0]?.id;
 }
-
-export type LeadListItem = {
-  id: string;
-  name: string;
-  email: string;
-  phone: string | null;
-  service: string | null;
-  source: "form" | "webhook";
-  status: "new" | "contacted" | "won" | "lost";
-  createdAt: Date;
-};
 
 // A filter that is NULL matches every row, so the SQL never changes shape and
 // nothing from the request is ever put into it as text.
@@ -71,4 +67,70 @@ export async function listLeads({
     ),
   ]);
   return { items: list.rows, total: count.rows[0].total, page, pageSize };
+}
+
+// One lead with every field and its timeline, oldest first. Undefined when
+// there is no such lead.
+export async function getLead(id: string) {
+  const lead = await pool.query<LeadDetail>(
+    `SELECT id, name, email, phone, service, message, source, status,
+            created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM leads
+      WHERE id = $1`,
+    [id],
+  );
+  if (!lead.rows[0]) return undefined;
+
+  const timeline = await pool.query<TimelineEntry>(
+    `SELECT id, lead_id AS "leadId", type, from_status AS "fromStatus", to_status AS "toStatus",
+            user_id AS "userId", created_at AS "createdAt"
+       FROM activity_log
+      WHERE lead_id = $1
+      ORDER BY created_at, id`,
+    [id],
+  );
+  return { lead: lead.rows[0], timeline: timeline.rows };
+}
+
+// Changes the status and writes the timeline row in one transaction. The row
+// lock stops two requests at once from both passing the rule check.
+export async function changeLeadStatus(
+  id: string,
+  expected: LeadStatus,
+  status: LeadStatus,
+  userId: string,
+) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const current = await client.query<{ status: LeadStatus }>(
+      `SELECT status FROM leads WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    const from = current.rows[0]?.status;
+    if (from !== expected || !allowedStatusChanges[from].includes(status)) {
+      await client.query("ROLLBACK");
+      return { from, lead: undefined };
+    }
+
+    const updated = await client.query<LeadDetail>(
+      `UPDATE leads SET status = $2, updated_at = now()
+        WHERE id = $1
+    RETURNING id, name, email, phone, service, message, source, status,
+              created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [id, status],
+    );
+    await client.query(
+      `INSERT INTO activity_log (lead_id, type, from_status, to_status, user_id)
+       VALUES ($1, 'status_changed', $2, $3, $4)`,
+      [id, from, status, userId],
+    );
+    await client.query("COMMIT");
+    return { from, lead: updated.rows[0] };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
