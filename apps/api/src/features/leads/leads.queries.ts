@@ -1,9 +1,15 @@
 import { pool } from "../../db.ts";
 import type { ListLeadsQuery, NewLead } from "./leads.schemas.ts";
+import type {
+  LeadDetail,
+  LeadListItem,
+  LeadSource,
+  TimelineEntry,
+} from "./leads.types.ts";
 
 export async function createLead(
   lead: NewLead,
-  source: "form" | "webhook",
+  source: LeadSource,
   externalId: string | null = null,
 ) {
   const { rows } = await pool.query<{ id: string }>(
@@ -28,17 +34,6 @@ export async function createLead(
   );
   return rows[0]?.id;
 }
-
-export type LeadListItem = {
-  id: string;
-  name: string;
-  email: string;
-  phone: string | null;
-  service: string | null;
-  source: "form" | "webhook";
-  status: "new" | "contacted" | "won" | "lost";
-  createdAt: Date;
-};
 
 // A filter that is NULL matches every row, so the SQL never changes shape and
 // nothing from the request is ever put into it as text.
@@ -70,4 +65,27 @@ export async function listLeads({
     ),
   ]);
   return { items: list.rows, total: count.rows[0].total, page, pageSize };
+}
+
+// One lead with every field and its timeline, oldest first. Undefined when
+// there is no such lead.
+export async function getLead(id: string) {
+  const lead = await pool.query<LeadDetail>(
+    `SELECT id, name, email, phone, service, message, source, status,
+            created_at AS "createdAt", updated_at AS "updatedAt"
+       FROM leads
+      WHERE id = $1`,
+    [id],
+  );
+  if (!lead.rows[0]) return undefined;
+
+  const timeline = await pool.query<TimelineEntry>(
+    `SELECT id, lead_id, type, from_status AS "fromStatus", to_status AS "toStatus",
+            user_id AS "userId", created_at AS "createdAt"
+       FROM activity_log
+      WHERE lead_id = $1
+      ORDER BY created_at, id`,
+    [id],
+  );
+  return { lead: lead.rows[0], timeline: timeline.rows };
 }

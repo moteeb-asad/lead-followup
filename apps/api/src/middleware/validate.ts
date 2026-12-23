@@ -28,7 +28,24 @@ export function parseQuery<T extends z.ZodType>(
   req: Request,
   res: Response,
 ): z.output<T> | undefined {
-  const result = schema.safeParse(req.query);
+  return parseOrReject(schema, req.query, res);
+}
+
+// Checks req.params (such as :id) the same way as parseQuery.
+export function parseParams<T extends z.ZodType>(
+  schema: T,
+  req: Request,
+  res: Response,
+): z.output<T> | undefined {
+  return parseOrReject(schema, req.params, res);
+}
+
+function parseOrReject<T extends z.ZodType>(
+  schema: T,
+  input: unknown,
+  res: Response,
+): z.output<T> | undefined {
+  const result = schema.safeParse(input);
   if (!result.success) {
     res
       .status(400)

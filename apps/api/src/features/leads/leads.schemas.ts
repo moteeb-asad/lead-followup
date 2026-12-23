@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  DEFAULT_PAGE_SIZE,
+  leadSources,
+  leadStatuses,
+  MAX_PAGE_SIZE,
+} from "./leads.constants.ts";
 
 // The form sends "" for a field the person left empty. Store that as NULL.
 const optionalText = (max: number) =>
@@ -33,11 +39,6 @@ export const publicLeadBody = leadFields.extend({
 
 export type NewLead = z.output<typeof leadFields>;
 
-// The values the database allows (migration 0003). Filters are checked against
-// these lists, so nothing else can reach the SQL.
-export const leadStatuses = ["new", "contacted", "won", "lost"] as const;
-export const leadSources = ["form", "webhook"] as const;
-
 // Query string for GET /api/leads. Leave a filter out to get every value.
 export const listLeadsQuery = z.object({
   status: z
@@ -53,8 +54,16 @@ export const listLeadsQuery = z.object({
     .number("Page size must be a number")
     .int("Page size must be a whole number")
     .min(1, "Page size must be 1 or more")
-    .max(100, "Page size must be 100 or less")
-    .default(20),
+    .max(MAX_PAGE_SIZE, `Page size must be ${MAX_PAGE_SIZE} or less`)
+    .default(DEFAULT_PAGE_SIZE),
 });
 
 export type ListLeadsQuery = z.output<typeof listLeadsQuery>;
+
+// Route param for /api/leads/:id. Kept as text, because a bigint id can be
+// larger than a JS number. At most 18 digits, so it always fits a bigint.
+export const leadIdParams = z.object({
+  id: z
+    .string()
+    .regex(/^[1-9][0-9]{0,17}$/, "Lead id must be a positive whole number"),
+});
