@@ -1,9 +1,11 @@
 import { pool } from "../../db.ts";
+import { allowedStatusChanges } from "./leads.constants.ts";
 import type { ListLeadsQuery, NewLead } from "./leads.schemas.ts";
 import type {
   LeadDetail,
   LeadListItem,
   LeadSource,
+  LeadStatus,
   TimelineEntry,
 } from "./leads.types.ts";
 
@@ -88,4 +90,47 @@ export async function getLead(id: string) {
     [id],
   );
   return { lead: lead.rows[0], timeline: timeline.rows };
+}
+
+// Changes the status and writes the timeline row in one transaction. The row
+// lock stops two requests at once from both passing the rule check.
+export async function changeLeadStatus(
+  id: string,
+  expected: LeadStatus,
+  status: LeadStatus,
+  userId: string,
+) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const current = await client.query<{ status: LeadStatus }>(
+      `SELECT status FROM leads WHERE id = $1 FOR UPDATE`,
+      [id],
+    );
+    const from = current.rows[0]?.status;
+    if (from !== expected || !allowedStatusChanges[from].includes(status)) {
+      await client.query("ROLLBACK");
+      return { from, lead: undefined };
+    }
+
+    const updated = await client.query<LeadDetail>(
+      `UPDATE leads SET status = $2, updated_at = now()
+        WHERE id = $1
+    RETURNING id, name, email, phone, service, message, source, status,
+              created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [id, status],
+    );
+    await client.query(
+      `INSERT INTO activity_log (lead_id, type, from_status, to_status, user_id)
+       VALUES ($1, 'status_changed', $2, $3, $4)`,
+      [id, from, status, userId],
+    );
+    await client.query("COMMIT");
+    return { from, lead: updated.rows[0] };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }

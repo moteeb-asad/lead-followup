@@ -18,6 +18,7 @@ Every route lives under `/api`. A route is either public, or needs a logged-in s
 | GET    | `/api/me`           | Logged in                                 | The current user, used by the web app to check the session.           |
 | GET    | `/api/leads`        | Logged in                                 | One page of leads for the leads table, filtered and newest first.     |
 | GET    | `/api/leads/:id`    | Logged in                                 | One lead with every field and its timeline, for the lead detail page. |
+| PATCH  | `/api/leads/:id`    | Logged in                                 | Changes a lead's status and writes it to the timeline.                |
 | POST   | `/api/public/leads` | Public, rate limited (5 per minute)       | Saves a lead from the public form on `/form`, with a honeypot.        |
 | GET    | `/api/endpoints`    | Logged in, development only               | Lists every route with its method, path and `requireAuth` flag.       |
 
@@ -68,6 +69,20 @@ Every route lives under `/api`. A route is either public, or needs a logged-in s
   - `lead` is `{ id, name, email, phone, service, message, source, status, createdAt, updatedAt }`. `id` is a string. `phone`, `service` and `message` can be `null`.
   - `timeline` is the lead's `activity_log` rows, oldest first: `{ id, leadId, type, fromStatus, toStatus, userId, createdAt }`. `type` is `created` (the lead arrived) or `status_changed`. `fromStatus`, `toStatus` and `userId` are `null` for `created`.
 - `404 {"error":"Lead not found"}` for an id with no lead, `401 {"error":"Not logged in"}` without a session (checked before the id).
+
+**`PATCH /api/leads/:id`**
+
+- Body: `{ "from": status, "status": status }`, sent as JSON. A status is `new`, `contacted`, `won` or `lost`. `from` is the status the sender saw on screen.
+- `409` when the lead's status is no longer `from`, because someone else changed it first. Nothing is saved: reload the lead and try again.
+- Only these changes are allowed. `won` and `lost` are final, and sending the current status again is rejected too.
+
+  | From        | To                  |
+  | ----------- | ------------------- |
+  | `new`       | `contacted`, `lost` |
+  | `contacted` | `won`, `lost`       |
+
+- `200` with the updated lead (same shape as `lead` above). The change and its `status_changed` timeline row, with the user who made it, are saved in one transaction.
+- `400` for a bad id, a bad body or a change that isn't allowed, `404 {"error":"Lead not found"}`, `401` without a session, `403` for a cross-site browser request.
 
 **`POST /api/public/leads`**
 

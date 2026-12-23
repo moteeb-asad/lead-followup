@@ -67,3 +67,9 @@ export const leadIdParams = z.object({
     .string()
     .regex(/^[1-9][0-9]{0,17}$/, "Lead id must be a positive whole number"),
 });
+
+// from is the status the sender saw, so a change made on a stale page is refused.
+export const updateLeadBody = z.object({
+  from: z.enum(leadStatuses, "From must be new, contacted, won or lost"),
+  status: z.enum(leadStatuses, "Status must be new, contacted, won or lost"),
+});
