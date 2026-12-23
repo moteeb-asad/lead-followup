@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  DEFAULT_PAGE_SIZE,
+  leadSources,
+  leadStatuses,
+  MAX_PAGE_SIZE,
+} from "./leads.constants.ts";
 
 // The form sends "" for a field the person left empty. Store that as NULL.
 const optionalText = (max: number) =>
@@ -32,3 +38,38 @@ export const publicLeadBody = leadFields.extend({
 });
 
 export type NewLead = z.output<typeof leadFields>;
+
+// Query string for GET /api/leads. Leave a filter out to get every value.
+export const listLeadsQuery = z.object({
+  status: z
+    .enum(leadStatuses, "Status must be new, contacted, won or lost")
+    .optional(),
+  source: z.enum(leadSources, "Source must be form or webhook").optional(),
+  page: z.coerce
+    .number("Page must be a number")
+    .int("Page must be a whole number")
+    .min(1, "Page must be 1 or more")
+    .default(1),
+  pageSize: z.coerce
+    .number("Page size must be a number")
+    .int("Page size must be a whole number")
+    .min(1, "Page size must be 1 or more")
+    .max(MAX_PAGE_SIZE, `Page size must be ${MAX_PAGE_SIZE} or less`)
+    .default(DEFAULT_PAGE_SIZE),
+});
+
+export type ListLeadsQuery = z.output<typeof listLeadsQuery>;
+
+// Route param for /api/leads/:id. Kept as text, because a bigint id can be
+// larger than a JS number. At most 18 digits, so it always fits a bigint.
+export const leadIdParams = z.object({
+  id: z
+    .string()
+    .regex(/^[1-9][0-9]{0,17}$/, "Lead id must be a positive whole number"),
+});
+
+// from is the status the sender saw, so a change made on a stale page is refused.
+export const updateLeadBody = z.object({
+  from: z.enum(leadStatuses, "From must be new, contacted, won or lost"),
+  status: z.enum(leadStatuses, "Status must be new, contacted, won or lost"),
+});

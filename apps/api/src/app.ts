@@ -2,8 +2,11 @@ import cookieParser from "cookie-parser";
 import express, { type ErrorRequestHandler } from "express";
 import { authRouter, meRouter } from "./features/auth/auth.routes.ts";
 import { healthRouter } from "./features/health/health.routes.ts";
+import { leadsRouter } from "./features/leads/leads.routes.ts";
 import { publicLeadsRouter } from "./features/leads/public-leads.routes.ts";
+import { listEndpoints } from "./lib/list-endpoints.ts";
 import { csrfOriginCheck } from "./middleware/csrf.ts";
+import { requireAuth } from "./middleware/require-auth.ts";
 
 export function createApp() {
   const app = express();
@@ -12,10 +15,21 @@ export function createApp() {
   app.use(cookieParser());
   app.use("/api", csrfOriginCheck);
 
-  app.use("/api/health", healthRouter);
-  app.use("/api/auth", authRouter);
-  app.use("/api/me", meRouter);
-  app.use("/api/public/leads", publicLeadsRouter);
+  const routers = [
+    ["/api/health", healthRouter],
+    ["/api/auth", authRouter],
+    ["/api/me", meRouter],
+    ["/api/leads", leadsRouter],
+    ["/api/public/leads", publicLeadsRouter],
+  ] as const;
+  for (const [path, router] of routers) app.use(path, router);
+
+  // Development only: lists the routes above. Never mounted in production.
+  if (process.env.NODE_ENV !== "production") {
+    app.get("/api/endpoints", requireAuth, (_req, res) => {
+      res.json(listEndpoints(routers));
+    });
+  }
 
   // Any /api route that didn't match above
   app.use("/api", (_req, res) => {

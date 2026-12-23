@@ -72,10 +72,11 @@ Run from the repo root.
 | `npm run dev:api`                 | Starts the API on http://localhost:4000                                           |
 | `npm run check`                   | Runs the format check, lint and type check                                        |
 | `npm run build`                   | Builds every workspace                                                            |
+| `npm test`                        | Runs the API tests against `TEST_DATABASE_URL` (a separate `lead_followup_test`)  |
 | `npm run db:migrate -w apps/api`  | Applies new migrations to `DATABASE_URL` (from `apps/api/.env`)                   |
 | `npm run user:create -w apps/api` | Creates the admin user from `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `apps/api/.env` |
 
-Test and backup commands are added here as they land.
+Backup commands are added here as they land.
 
 ## Layout
 
@@ -102,6 +103,7 @@ docs/
 - Database access is plain SQL through `pg` with parameters (`$1`, `$2`). Never build SQL by joining strings. No ORM.
 - Schema changes only through a new numbered migration. Never edit a migration that has already run.
 - The API never sends email directly. It writes to the `messages` outbox, and the worker sends.
+- Comments are short, and only where the code can't say it: a reason, a trap, or a rule that isn't obvious. Don't comment what the code already shows, and don't write multi-line blocks when one line will do.
 
 ### Web app layers
 
@@ -120,8 +122,10 @@ components, pages, layouts   use hooks, never the layers below
 
 `.oxlintrc.json` in each app enforces these. `npm run lint` fails on:
 
-- **web:** `fetch` or `XMLHttpRequest` outside `src/lib/api.ts`; `axios`, `pg` or `apps/api` imports; `api()` outside `features/*/api.ts`; components, pages or layouts importing a `features/*/api` module; `any`; `eval` and `new Function`; `dangerouslySetInnerHTML`; `javascript:` URLs; `target="_blank"` without `rel="noreferrer"`
-- **api:** `any`; `eval` and `new Function`; `child_process`
+- **web:** `fetch` or `XMLHttpRequest` outside `src/lib/api.ts`; `axios`, `pg` or `apps/api` imports; `api()` outside `features/*/api.ts`; components, pages or layouts importing a `features/*/api` module; `any`; `eval` and `new Function`; `dangerouslySetInnerHTML`; `javascript:` URLs; `target="_blank"` without `rel="noreferrer"`; `console.log` and `console.debug`
+- **api:** `any`; `eval` and `new Function`; `child_process`; `console.log` and `console.debug` (the `scripts/` folder is excluded, because command-line scripts print their results)
+
+Use `console.info` for status messages, and `console.warn` or `console.error` for problems. Never put a password, token, cookie or request body in any of them.
 
 Don't turn a rule off or add a disable comment to get past it. If a rule seems wrong, ask the maintainer.
 
