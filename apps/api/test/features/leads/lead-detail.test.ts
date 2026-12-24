@@ -8,7 +8,7 @@ import {
   loggedInAgent,
   TEST_PASSWORD,
 } from "../../helpers/auth.ts";
-import { insertLead } from "../../helpers/leads.ts";
+import { insertActivity, insertLead } from "../../helpers/leads.ts";
 import { resetDb } from "../../helpers/reset-db.ts";
 
 const app = createApp();
@@ -138,5 +138,207 @@ describe("GET /api/leads/:id with an id that is not a positive whole number", ()
 
     const { rows } = await pool.query("SELECT 1 FROM leads");
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("GET /api/leads/:id with a lead and its timeline", () => {
+  const at = (hour: number) =>
+    new Date(`2026-01-01T${String(hour).padStart(2, "0")}:00:00.000Z`);
+  const message = `Full message. ${"x".repeat(4986)}`;
+
+  async function currentUserId() {
+    const { rows } = await pool.query<{ id: string }>("SELECT id FROM users");
+    return rows[0].id;
+  }
+
+  async function seedLead() {
+    return insertLead({
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      phone: "555-0100",
+      service: "Roof repair",
+      message,
+      source: "form",
+      status: "won",
+      createdAt: at(9),
+    });
+  }
+
+  it("returns every field of the lead, with the full message", async () => {
+    const id = await seedLead();
+    const agent = await loggedInAgent(app);
+    const { rows } = await pool.query<{ updated_at: Date }>(
+      "SELECT updated_at FROM leads WHERE id = $1",
+      [id],
+    );
+
+    const response = await agent.get(`/api/leads/${id}`);
+
+    expect(response.status).toBe(200);
+    expect(message).toHaveLength(5000);
+    expect(response.body.lead).toEqual({
+      id,
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      phone: "555-0100",
+      service: "Roof repair",
+      message,
+      source: "form",
+      status: "won",
+      createdAt: "2026-01-01T09:00:00.000Z",
+      updatedAt: rows[0].updated_at.toISOString(),
+    });
+  });
+
+  it("returns only the lead and the timeline, with the agreed fields", async () => {
+    const id = await seedLead();
+    await insertActivity({ leadId: id, type: "created", createdAt: at(9) });
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get(`/api/leads/${id}`);
+
+    expect(Object.keys(response.body).sort()).toEqual(["lead", "timeline"]);
+    expect(Object.keys(response.body.lead).sort()).toEqual([
+      "createdAt",
+      "email",
+      "id",
+      "message",
+      "name",
+      "phone",
+      "service",
+      "source",
+      "status",
+      "updatedAt",
+    ]);
+    expect(Object.keys(response.body.timeline[0]).sort()).toEqual([
+      "createdAt",
+      "fromStatus",
+      "id",
+      "leadId",
+      "toStatus",
+      "type",
+      "userId",
+    ]);
+  });
+
+  it("lists the timeline oldest first, whatever order the rows were saved in", async () => {
+    const id = await seedLead();
+    const agent = await loggedInAgent(app);
+    const userId = await currentUserId();
+    // Saved newest first, so only the time can put them in order.
+    await insertActivity({
+      leadId: id,
+      type: "status_changed",
+      fromStatus: "contacted",
+      toStatus: "won",
+      userId,
+      createdAt: at(12),
+    });
+    await insertActivity({ leadId: id, type: "created", createdAt: at(9) });
+    await insertActivity({
+      leadId: id,
+      type: "status_changed",
+      fromStatus: "new",
+      toStatus: "contacted",
+      userId,
+      createdAt: at(10),
+    });
+
+    const response = await agent.get(`/api/leads/${id}`);
+
+    expect(response.status).toBe(200);
+    expect(
+      response.body.timeline.map((entry: Record<string, unknown>) => ({
+        type: entry.type,
+        fromStatus: entry.fromStatus,
+        toStatus: entry.toStatus,
+        userId: entry.userId,
+        leadId: entry.leadId,
+        createdAt: entry.createdAt,
+      })),
+    ).toEqual([
+      {
+        type: "created",
+        fromStatus: null,
+        toStatus: null,
+        userId: null,
+        leadId: id,
+        createdAt: "2026-01-01T09:00:00.000Z",
+      },
+      {
+        type: "status_changed",
+        fromStatus: "new",
+        toStatus: "contacted",
+        userId,
+        leadId: id,
+        createdAt: "2026-01-01T10:00:00.000Z",
+      },
+      {
+        type: "status_changed",
+        fromStatus: "contacted",
+        toStatus: "won",
+        userId,
+        leadId: id,
+        createdAt: "2026-01-01T12:00:00.000Z",
+      },
+    ]);
+  });
+
+  it("puts rows with the same time in id order, wherever Postgres stored them", async () => {
+    const id = await seedLead();
+    const agent = await loggedInAgent(app);
+    const userId = await currentUserId();
+    // The row with the higher id is saved first, so the order it was stored in
+    // is the opposite of the id order. Only the id can put them right.
+    const later = await insertActivity({
+      id: "2000",
+      leadId: id,
+      type: "status_changed",
+      fromStatus: "contacted",
+      toStatus: "won",
+      userId,
+      createdAt: at(10),
+    });
+    const earlier = await insertActivity({
+      id: "1000",
+      leadId: id,
+      type: "status_changed",
+      fromStatus: "new",
+      toStatus: "contacted",
+      userId,
+      createdAt: at(10),
+    });
+
+    const response = await agent.get(`/api/leads/${id}`);
+
+    expect(
+      response.body.timeline.map((entry: { id: string }) => entry.id),
+    ).toEqual([earlier, later]);
+    expect([earlier, later]).toEqual(["1000", "2000"]);
+  });
+
+  it("returns an empty timeline for a lead with no rows", async () => {
+    const id = await seedLead();
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get(`/api/leads/${id}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body.timeline).toEqual([]);
+  });
+
+  it("never mixes in the timeline of another lead", async () => {
+    const id = await seedLead();
+    const other = await insertLead({ name: "Grace" });
+    await insertActivity({ leadId: id, type: "created", createdAt: at(9) });
+    await insertActivity({ leadId: other, type: "created", createdAt: at(8) });
+    await insertActivity({ leadId: other, type: "created", createdAt: at(11) });
+    const agent = await loggedInAgent(app);
+
+    const response = await agent.get(`/api/leads/${id}`);
+
+    expect(response.body.timeline).toHaveLength(1);
+    expect(response.body.timeline[0].leadId).toBe(id);
+    expect(response.body.lead.name).toBe("Ada Lovelace");
   });
 });
