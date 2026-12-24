@@ -150,3 +150,51 @@ describe("PATCH /api/leads/:id changes the status", () => {
     expect(await activityRows(other)).toEqual([]);
   });
 });
+
+describe("PATCH /api/leads/:id when the timeline row can't be saved", () => {
+  const sequence = "pg_get_serial_sequence('activity_log', 'id')";
+
+  it("changes nothing: the status, updated_at and the timeline stay as they were", async () => {
+    const id = await insertLead({ status: "new" });
+    const oldTime = new Date("2026-01-01T00:00:00.000Z");
+    await pool.query("UPDATE leads SET updated_at = $2 WHERE id = $1", [
+      id,
+      oldTime,
+    ]);
+    const agent = await loggedInAgent(app);
+
+    // Use up the numbers of activity_log, so the next insert into it fails
+    // with "reached maximum value of sequence". The status UPDATE runs first.
+    await pool.query(`SELECT setval(${sequence}, 9223372036854775807)`);
+    try {
+      const response = await agent
+        .patch(`/api/leads/${id}`)
+        .send({ from: "new", status: "contacted" });
+
+      expect(response.status).toBe(500);
+      expect(Object.keys(response.body)).toEqual(["error"]);
+      // Nothing about the database reaches the person.
+      expect(response.text).not.toMatch(
+        /sequence|nextval|activity_log|maximum/i,
+      );
+
+      const { rows } = await pool.query<{ status: string; updated_at: Date }>(
+        "SELECT status, updated_at FROM leads WHERE id = $1",
+        [id],
+      );
+      expect(rows[0].status).toBe("new");
+      expect(rows[0].updated_at.toISOString()).toBe(oldTime.toISOString());
+      expect(await activityRows(id)).toEqual([]);
+    } finally {
+      await pool.query(`SELECT setval(${sequence}, 1, false)`);
+    }
+
+    // With the numbers back, the same request works: the failure above came
+    // from the sequence, not from a broken route, and no connection leaked.
+    const retry = await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "new", status: "contacted" });
+    expect(retry.status).toBe(200);
+    expect(await activityRows(id)).toHaveLength(1);
+  });
+});
