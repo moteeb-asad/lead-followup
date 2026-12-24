@@ -198,3 +198,162 @@ describe("PATCH /api/leads/:id when the timeline row can't be saved", () => {
     expect(await activityRows(id)).toHaveLength(1);
   });
 });
+
+describe("PATCH /api/leads/:id with an invalid body or id", () => {
+  // The message tells which rule refused it: the body check, not the status
+  // rules that come later.
+  const statusMessage = "Status must be new, contacted, won or lost";
+  const fromMessage = "From must be new, contacted, won or lost";
+  const bad: [string, Record<string, unknown>, string][] = [
+    ["status not in the list", { from: "new", status: "bogus" }, statusMessage],
+    [
+      "status in upper case",
+      { from: "new", status: "CONTACTED" },
+      statusMessage,
+    ],
+    [
+      "status with a trailing space",
+      { from: "new", status: "contacted " },
+      statusMessage,
+    ],
+    ["status empty", { from: "new", status: "" }, statusMessage],
+    ["status null", { from: "new", status: null }, statusMessage],
+    ["status a number", { from: "new", status: 1 }, statusMessage],
+    ["status an array", { from: "new", status: ["contacted"] }, statusMessage],
+    ["status missing", { from: "new" }, statusMessage],
+    [
+      "from not in the list",
+      { from: "bogus", status: "contacted" },
+      fromMessage,
+    ],
+    ["from in upper case", { from: "NEW", status: "contacted" }, fromMessage],
+    ["from empty", { from: "", status: "contacted" }, fromMessage],
+    ["from null", { from: null, status: "contacted" }, fromMessage],
+    ["from missing", { status: "contacted" }, fromMessage],
+    ["both missing", {}, fromMessage],
+    [
+      "status with SQL in it",
+      { from: "new", status: "contacted'; DROP TABLE leads; --" },
+      statusMessage,
+    ],
+  ];
+
+  async function seedAndSnapshot() {
+    const id = await insertLead({ status: "new" });
+    const oldTime = new Date("2026-01-01T00:00:00.000Z");
+    await pool.query("UPDATE leads SET updated_at = $2 WHERE id = $1", [
+      id,
+      oldTime,
+    ]);
+    const agent = await loggedInAgent(app);
+    const unchanged = async () => {
+      const { rows } = await pool.query<{ status: string; updated_at: Date }>(
+        "SELECT status, updated_at FROM leads WHERE id = $1",
+        [id],
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].status).toBe("new");
+      expect(rows[0].updated_at.toISOString()).toBe(oldTime.toISOString());
+      expect(await activityRows(id)).toEqual([]);
+    };
+    return { id, agent, unchanged };
+  }
+
+  it.each(bad)(
+    "returns 400 and changes nothing: %s",
+    async (_name, body, message) => {
+      const { id, agent, unchanged } = await seedAndSnapshot();
+
+      const response = await agent.patch(`/api/leads/${id}`).send(body);
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: message });
+      await unchanged();
+    },
+  );
+
+  it("returns 400 with no body at all", async () => {
+    const { id, agent, unchanged } = await seedAndSnapshot();
+
+    const response = await agent.patch(`/api/leads/${id}`);
+
+    expect(response.status).toBe(400);
+    await unchanged();
+  });
+
+  it("returns 400 for a body that is a JSON array", async () => {
+    const { id, agent, unchanged } = await seedAndSnapshot();
+
+    const response = await agent
+      .patch(`/api/leads/${id}`)
+      .send([{ from: "new", status: "contacted" }]);
+
+    expect(response.status).toBe(400);
+    await unchanged();
+  });
+
+  it("returns 400 for a form body, which the API doesn't read", async () => {
+    const { id, agent, unchanged } = await seedAndSnapshot();
+
+    const response = await agent
+      .patch(`/api/leads/${id}`)
+      .type("form")
+      .send("from=new&status=contacted");
+
+    expect(response.status).toBe(400);
+    await unchanged();
+  });
+
+  it("returns 400 for JSON that can't be parsed", async () => {
+    const { id, agent, unchanged } = await seedAndSnapshot();
+
+    const response = await agent
+      .patch(`/api/leads/${id}`)
+      .set("Content-Type", "application/json")
+      .send('{"from": "new", "status": ');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: expect.any(String) });
+    await unchanged();
+  });
+
+  const badIds = ["abc", "0", "-1", "1.5", "01", "1234567890123456789"];
+
+  it.each(badIds)(
+    "returns 400 for the id %s with a good body",
+    async (badId) => {
+      const { agent, unchanged } = await seedAndSnapshot();
+
+      const response = await agent
+        .patch(`/api/leads/${badId}`)
+        .send({ from: "new", status: "contacted" });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: "Lead id must be a positive whole number",
+      });
+      await unchanged();
+    },
+  );
+
+  it("checks the body before looking for the lead, so a bad body on an unknown id is 400", async () => {
+    const agent = await loggedInAgent(app);
+
+    const response = await agent
+      .patch("/api/leads/424242")
+      .send({ from: "new", status: "bogus" });
+
+    expect(response.status).toBe(400);
+  });
+
+  it("leaves the leads table untouched after the SQL string", async () => {
+    const { id, agent } = await seedAndSnapshot();
+
+    await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "new", status: "contacted'; DROP TABLE leads; --" });
+
+    const { rows } = await pool.query("SELECT 1 FROM leads");
+    expect(rows).toHaveLength(1);
+  });
+});
