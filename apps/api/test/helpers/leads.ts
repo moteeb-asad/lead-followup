@@ -54,3 +54,36 @@ export async function insertLead(fields: NewLeadRow = {}) {
   );
   return rows[0].id;
 }
+
+type NewActivityRow = {
+  // Only for tests that need a chosen id, such as the tie-break order.
+  id?: string;
+  leadId: string;
+  type: "created" | "status_changed";
+  fromStatus?: "new" | "contacted" | "won" | "lost";
+  toStatus?: "new" | "contacted" | "won" | "lost";
+  userId?: string;
+  createdAt: Date;
+};
+
+// Inserts a timeline row with a chosen time, so tests can check the order.
+// The table's own rule applies: "created" has no statuses, "status_changed"
+// has both.
+export async function insertActivity(row: NewActivityRow) {
+  const { rows } = await pool.query<{ id: string }>(
+    `INSERT INTO activity_log (lead_id, type, from_status, to_status, user_id, created_at, id)
+     OVERRIDING SYSTEM VALUE
+     VALUES ($1, $2, $3, $4, $5, $6, COALESCE($7::bigint, nextval(pg_get_serial_sequence('activity_log', 'id'))))
+     RETURNING id`,
+    [
+      row.leadId,
+      row.type,
+      row.fromStatus ?? null,
+      row.toStatus ?? null,
+      row.userId ?? null,
+      row.createdAt,
+      row.id ?? null,
+    ],
+  );
+  return rows[0].id;
+}
