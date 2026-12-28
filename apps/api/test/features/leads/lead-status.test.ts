@@ -556,3 +556,95 @@ describe("PATCH /api/leads/:id without a session", () => {
     expect(unknown.status).toBe(401);
   });
 });
+
+describe("PATCH /api/leads/:id status change rules", () => {
+  // Written out by hand, not read from the code, so a wrong entry in the
+  // API's own table can't hide itself. won and lost are final. A change to
+  // the same status has its own tests above.
+  const rules: [string, string, "allowed" | "refused"][] = [
+    ["new", "contacted", "allowed"],
+    ["new", "lost", "allowed"],
+    ["new", "won", "refused"],
+    ["contacted", "won", "allowed"],
+    ["contacted", "lost", "allowed"],
+    ["contacted", "new", "refused"],
+    ["won", "new", "refused"],
+    ["won", "contacted", "refused"],
+    ["won", "lost", "refused"],
+    ["lost", "new", "refused"],
+    ["lost", "contacted", "refused"],
+    ["lost", "won", "refused"],
+  ];
+
+  const oldTime = new Date("2026-01-01T00:00:00.000Z");
+
+  async function seed(status: string) {
+    const id = await insertLead({
+      status: status as "new" | "contacted" | "won" | "lost",
+    });
+    await pool.query("UPDATE leads SET updated_at = $2 WHERE id = $1", [
+      id,
+      oldTime,
+    ]);
+    return id;
+  }
+
+  async function leadState(id: string) {
+    const { rows } = await pool.query<{ status: string; updated_at: Date }>(
+      "SELECT status, updated_at FROM leads WHERE id = $1",
+      [id],
+    );
+    return rows[0];
+  }
+
+  const allowed = rules.filter(([, , result]) => result === "allowed");
+  const refused = rules.filter(([, , result]) => result === "refused");
+
+  it.each(allowed)(
+    "allows %s to %s: saves it and writes one timeline row",
+    async (from, to) => {
+      const id = await seed(from);
+      const agent = await loggedInAgent(app);
+
+      const response = await agent
+        .patch(`/api/leads/${id}`)
+        .send({ from, status: to });
+
+      expect(response.status).toBe(200);
+      expect(response.body.status).toBe(to);
+      expect((await leadState(id)).status).toBe(to);
+      const rows = await activityRows(id);
+      expect(rows).toHaveLength(1);
+      expect([rows[0].from_status, rows[0].to_status]).toEqual([from, to]);
+    },
+  );
+
+  it.each(refused)(
+    "refuses %s to %s: 400, and nothing changes",
+    async (from, to) => {
+      const id = await seed(from);
+      const agent = await loggedInAgent(app);
+
+      const response = await agent
+        .patch(`/api/leads/${id}`)
+        .send({ from, status: to });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: `A ${from} lead can't be changed to ${to}`,
+      });
+      const state = await leadState(id);
+      expect(state.status).toBe(from);
+      expect(state.updated_at.toISOString()).toBe(oldTime.toISOString());
+      expect(await activityRows(id)).toEqual([]);
+    },
+  );
+
+  it("lists every pair of different statuses exactly once", () => {
+    // A guard for this table: 4 statuses make 12 pairs of different ones.
+    const pairs = rules.map(([from, to]) => `${from}>${to}`);
+    expect(new Set(pairs).size).toBe(12);
+    expect(allowed).toHaveLength(4);
+    expect(refused).toHaveLength(8);
+  });
+});
