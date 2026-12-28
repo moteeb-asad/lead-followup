@@ -23,7 +23,7 @@
     "prepare": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
-    "check-repo-ready": "^0.2.0",
-    "prettier": "^3.10.1"
+    "check-repo-ready": "^0.3.0",
+    "prettier": "^3.10.3"
   }
 }
