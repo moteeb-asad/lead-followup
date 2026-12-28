@@ -1,3 +1,4 @@
+import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../../../src/app.ts";
 import { pool } from "../../../src/db.ts";
@@ -355,5 +356,203 @@ describe("PATCH /api/leads/:id with an invalid body or id", () => {
 
     const { rows } = await pool.query("SELECT 1 FROM leads");
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("PATCH /api/leads/:id with the status the lead already has", () => {
+  const statuses = ["new", "contacted", "won", "lost"] as const;
+
+  it.each(statuses)(
+    "returns 400 and writes no timeline row when a %s lead is set to the same status",
+    async (status) => {
+      const id = await insertLead({ status });
+      const agent = await loggedInAgent(app);
+
+      const response = await agent
+        .patch(`/api/leads/${id}`)
+        .send({ from: status, status });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({
+        error: `A ${status} lead can't be changed to ${status}`,
+      });
+      expect(await activityRows(id)).toEqual([]);
+      const { rows } = await pool.query<{ status: string }>(
+        "SELECT status FROM leads WHERE id = $1",
+        [id],
+      );
+      expect(rows[0].status).toBe(status);
+    },
+  );
+
+  it("adds no second row when the same change is sent again", async () => {
+    const id = await insertLead({ status: "new" });
+    const agent = await loggedInAgent(app);
+    const change = { from: "new", status: "contacted" };
+
+    const first = await agent.patch(`/api/leads/${id}`).send(change);
+    // The lead is contacted now, so the first request's "from" is out of date.
+    const again = await agent.patch(`/api/leads/${id}`).send(change);
+    // And a request that already knows the new status asks for no change.
+    const same = await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "contacted", status: "contacted" });
+
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(409);
+    expect(same.status).toBe(400);
+    expect(await activityRows(id)).toHaveLength(1);
+  });
+});
+
+describe("PATCH /api/leads/:id and updated_at", () => {
+  const oldTime = new Date("2026-01-01T00:00:00.000Z");
+
+  async function seedOld(status: "new" | "won" = "new") {
+    const id = await insertLead({ status, createdAt: oldTime });
+    await pool.query("UPDATE leads SET updated_at = $2 WHERE id = $1", [
+      id,
+      oldTime,
+    ]);
+    return id;
+  }
+
+  async function times(id: string) {
+    const { rows } = await pool.query<{ created_at: Date; updated_at: Date }>(
+      "SELECT created_at, updated_at FROM leads WHERE id = $1",
+      [id],
+    );
+    return rows[0];
+  }
+
+  it("moves updated_at to now and leaves created_at alone", async () => {
+    const id = await seedOld();
+    const agent = await loggedInAgent(app);
+    const before = Date.now();
+
+    const response = await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "new", status: "contacted" });
+
+    expect(response.status).toBe(200);
+    const { created_at, updated_at } = await times(id);
+    expect(created_at.toISOString()).toBe(oldTime.toISOString());
+    expect(updated_at.getTime()).toBeGreaterThan(oldTime.getTime());
+    // The change happened during this test, not at some other time.
+    expect(updated_at.getTime()).toBeGreaterThanOrEqual(before - 60_000);
+    expect(updated_at.getTime()).toBeLessThanOrEqual(Date.now() + 60_000);
+    // The answer and the detail page show the same time as the database.
+    expect(response.body.updatedAt).toBe(updated_at.toISOString());
+    expect(response.body.createdAt).toBe(oldTime.toISOString());
+    const detail = await agent.get(`/api/leads/${id}`);
+    expect(detail.body.lead.updatedAt).toBe(updated_at.toISOString());
+  });
+
+  it("moves forward again with each change", async () => {
+    const id = await seedOld();
+    const agent = await loggedInAgent(app);
+
+    await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "new", status: "contacted" });
+    const first = (await times(id)).updated_at.getTime();
+    await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "contacted", status: "won" });
+    const second = (await times(id)).updated_at.getTime();
+
+    expect(first).toBeGreaterThan(oldTime.getTime());
+    expect(second).toBeGreaterThan(first);
+  });
+
+  it("leaves updated_at alone when the change is refused", async () => {
+    const id = await seedOld("won");
+    const agent = await loggedInAgent(app);
+
+    const response = await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "won", status: "new" });
+
+    expect(response.status).toBe(400);
+    expect((await times(id)).updated_at.toISOString()).toBe(
+      oldTime.toISOString(),
+    );
+  });
+
+  it("leaves updated_at alone when the page is out of date", async () => {
+    const id = await seedOld();
+    const agent = await loggedInAgent(app);
+
+    const response = await agent
+      .patch(`/api/leads/${id}`)
+      .send({ from: "contacted", status: "won" });
+
+    expect(response.status).toBe(409);
+    expect((await times(id)).updated_at.toISOString()).toBe(
+      oldTime.toISOString(),
+    );
+  });
+});
+
+describe("PATCH /api/leads/:id without a session", () => {
+  const change = { from: "new", status: "contacted" };
+
+  async function seed() {
+    const id = await insertLead({ status: "new" });
+    const unchanged = async () => {
+      const { rows } = await pool.query<{ status: string }>(
+        "SELECT status FROM leads WHERE id = $1",
+        [id],
+      );
+      expect(rows[0].status).toBe("new");
+      expect(await activityRows(id)).toEqual([]);
+    };
+    return { id, unchanged };
+  }
+
+  it("returns 401 with no cookie, and changes nothing", async () => {
+    const { id, unchanged } = await seed();
+
+    const response = await request(app).patch(`/api/leads/${id}`).send(change);
+
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: "Not logged in" });
+    await unchanged();
+  });
+
+  it("returns 401 with a made-up cookie", async () => {
+    const { id, unchanged } = await seed();
+
+    const response = await request(app)
+      .patch(`/api/leads/${id}`)
+      .set("Cookie", "sid=not-a-real-token")
+      .send(change);
+
+    expect(response.status).toBe(401);
+    await unchanged();
+  });
+
+  it("returns 401 when the session row is deleted but the cookie is still sent", async () => {
+    const { id, unchanged } = await seed();
+    const agent = await loggedInAgent(app);
+    await pool.query("DELETE FROM sessions");
+
+    const response = await agent.patch(`/api/leads/${id}`).send(change);
+
+    expect(response.status).toBe(401);
+    await unchanged();
+  });
+
+  it("checks the login before the body and the id", async () => {
+    // A logged-out visitor must not learn anything about the rules.
+    const badBody = await request(app)
+      .patch("/api/leads/1")
+      .send({ from: "bogus", status: "bogus" });
+    const badId = await request(app).patch("/api/leads/abc").send(change);
+    const unknown = await request(app).patch("/api/leads/424242").send(change);
+
+    expect(badBody.status).toBe(401);
+    expect(badId.status).toBe(401);
+    expect(unknown.status).toBe(401);
   });
 });
