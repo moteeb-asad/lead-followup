@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
-import { ApiError } from "@/lib/api";
+import { errorMessage } from "@/lib/error-message";
 import { business } from "../business";
 import { useSubmitLead } from "../hooks/useSubmitLead";
 import { leadFormSchema, type LeadFormInput } from "../validators/lead.schema";
@@ -11,17 +11,6 @@ const inputClass =
   "w-full border border-ink bg-card px-3 text-base placeholder:text-muted focus:outline-2 focus:outline-offset-2 focus:outline-cobalt";
 const chipClass =
   "inline-flex h-11 items-center border border-ink px-4 text-sm font-medium hover:bg-paper-2 peer-checked:bg-ink peer-checked:text-paper peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-cobalt";
-
-// 4xx errors carry a message written for the user ("Too many requests..."),
-// a timeout and anything else get their own.
-function submitErrorMessage(error: Error | null) {
-  if (!error) return undefined;
-  if (error instanceof ApiError && error.status < 500) return error.message;
-  if (error.name === "TimeoutError") {
-    return "That took too long. Check your connection and press Send again.";
-  }
-  return "Couldn't send your request. Try again in a moment.";
-}
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
@@ -56,7 +45,16 @@ export default function LeadForm() {
     },
   });
 
-  const errorMessage = submitErrorMessage(submit.error);
+  const submitError =
+    submit.error &&
+    errorMessage(
+      submit.error,
+      "Couldn't send your request. Try again in a moment.",
+      {
+        timeout:
+          "That took too long. Check your connection and press Send again.",
+      },
+    );
 
   return (
     <section className="lg:col-span-7" aria-labelledby="form-title">
@@ -219,12 +217,12 @@ export default function LeadForm() {
               Thanks, we've got your request. We'll reply within a minute.
             </p>
           )}
-          {errorMessage && (
+          {submitError && (
             <p
               role="alert"
               className="border border-alert bg-alert-soft px-3 py-2 text-sm text-alert sm:col-span-2"
             >
-              {errorMessage}
+              {submitError}
             </p>
           )}
         </div>

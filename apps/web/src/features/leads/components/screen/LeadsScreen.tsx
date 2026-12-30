@@ -1,21 +1,10 @@
 import DataTable from "@/components/data-table/DataTable";
 import Pagination from "@/components/data-table/Pagination";
-import { ApiError } from "@/lib/api";
+import { errorMessage } from "@/lib/error-message";
 import { useLeads } from "../../hooks/useLeads";
 import { useLeadsFilters } from "../../hooks/useLeadsFilters";
 import LeadFilters from "../LeadFilters";
 import { leadColumns } from "./leadColumns";
-
-// 4xx errors carry a message written for the user. A 401 means the session
-// ended while the screen was open. Anything else gets a generic message.
-function errorMessage(error: Error | null) {
-  if (!error) return null;
-  if (error instanceof ApiError && error.status === 401) {
-    return "Your session ended. Log in again.";
-  }
-  if (error instanceof ApiError && error.status < 500) return error.message;
-  return "Couldn't load the leads. Try again in a moment.";
-}
 
 // The main leads screen of the dashboard: heading, filters, table and pages.
 // The page at /admin/leads only renders this. The page and the filters live in
@@ -55,7 +44,14 @@ export default function LeadsScreen() {
         caption="Leads, newest first"
         isLoading={leads.isPending}
         isFetching={leads.isPlaceholderData}
-        error={errorMessage(leads.error)}
+        error={
+          leads.error &&
+          errorMessage(
+            leads.error,
+            "Couldn't load the leads. Try again in a moment.",
+            { 401: "Your session ended. Log in again." },
+          )
+        }
         onRetry={() => void leads.refetch()}
         emptyMessage={
           filtered

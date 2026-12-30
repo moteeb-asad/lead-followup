@@ -7,20 +7,12 @@ import {
   loginSchema,
   type LoginInput,
 } from "@/features/auth/validators/auth.schema";
-import { ApiError } from "@/lib/api";
+import { errorMessage } from "@/lib/error-message";
 
 const labelClass =
   "flex items-baseline gap-3 font-mono text-label text-muted uppercase";
 const inputClass =
   "h-11 border border-ink bg-card px-3 text-base placeholder:text-muted focus:outline-2 focus:outline-offset-2 focus:outline-cobalt";
-
-// 4xx errors carry a message written for the user ("Email or password is
-// wrong", "Too many login attempts..."). Anything else gets a generic one.
-function loginErrorMessage(error: Error | null) {
-  if (!error) return undefined;
-  if (error instanceof ApiError && error.status < 500) return error.message;
-  return "Couldn't log in. Try again in a moment.";
-}
 
 export default function LoginForm() {
   const [showPassword, setShowPassword] = useState(false);
@@ -35,7 +27,8 @@ export default function LoginForm() {
   const error =
     errors.email?.message ??
     errors.password?.message ??
-    loginErrorMessage(login.error);
+    (login.error &&
+      errorMessage(login.error, "Couldn't log in. Try again in a moment."));
 
   return (
     <>
