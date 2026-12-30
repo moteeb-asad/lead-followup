@@ -1,4 +1,5 @@
 import { createBrowserRouter, Navigate } from "react-router";
+import RouteError from "./components/RouteError";
 import AdminLayout from "./layouts/AdminLayout";
 import AuthLayout from "./layouts/AuthLayout";
 import DashboardPage from "./pages/admin/DashboardPage";
@@ -22,10 +23,16 @@ export const router = createBrowserRouter([
     path: "/admin",
     element: <AdminLayout />,
     children: [
-      { index: true, element: <DashboardPage /> },
-      { path: "leads", element: <LeadsPage /> },
-      { path: "leads/:leadId", element: <LeadDetailPage /> },
-      { path: "settings", element: <SettingsPage /> },
+      {
+        // Inside the layout, so the sidebar stays when a page crashes.
+        errorElement: <RouteError />,
+        children: [
+          { index: true, element: <DashboardPage /> },
+          { path: "leads", element: <LeadsPage /> },
+          { path: "leads/:leadId", element: <LeadDetailPage /> },
+          { path: "settings", element: <SettingsPage /> },
+        ],
+      },
     ],
   },
   { path: "*", element: <NotFoundPage /> },
