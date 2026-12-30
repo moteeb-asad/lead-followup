@@ -25,6 +25,16 @@ export type Lead = {
   urgency?: LeadUrgency | null;
 };
 
+// One lead, from GET /api/leads/:id.
+export type LeadDetail = Lead & {
+  message: string | null;
+  updatedAt: string;
+  // The statuses this lead can move to. The API decides.
+  allowedStatuses: LeadStatus[];
+};
+
+export type LeadDetailResponse = { lead: LeadDetail };
+
 // The answer of GET /api/leads. `total` counts every lead that matches the
 // filters, not just this page.
 export type LeadsResponse = {

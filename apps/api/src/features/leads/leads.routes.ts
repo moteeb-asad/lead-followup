@@ -5,14 +5,21 @@ import {
   parseQuery,
   validate,
 } from "../../middleware/validate.ts";
+import { allowedStatusChanges } from "./leads.constants.ts";
 import { changeLeadStatus, getLead, listLeads } from "./leads.queries.ts";
 import {
   leadIdParams,
   listLeadsQuery,
   updateLeadBody,
 } from "./leads.schemas.ts";
+import type { LeadDetail } from "./leads.types.ts";
 
 export const leadsRouter = Router();
+
+// Sent with each lead, so the web app never keeps its own copy of the rules.
+function withAllowedStatuses(lead: LeadDetail) {
+  return { ...lead, allowedStatuses: allowedStatusChanges[lead.status] };
+}
 
 // GET /api/leads: the leads table in the dashboard. Logged in only. The login
 // check comes first, so someone logged out learns nothing about the query.
@@ -31,7 +38,7 @@ leadsRouter.get("/:id", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Lead not found" });
     return;
   }
-  res.json(detail);
+  res.json({ ...detail, lead: withAllowedStatuses(detail.lead) });
 });
 
 // PATCH /api/leads/:id: moves a lead to a new status.
@@ -65,6 +72,6 @@ leadsRouter.patch(
         .json({ error: `A ${from} lead can't be changed to ${status}` });
       return;
     }
-    res.json(lead);
+    res.json(withAllowedStatuses(lead));
   },
 );
